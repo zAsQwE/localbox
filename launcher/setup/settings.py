@@ -18,6 +18,7 @@ from . import platform as plat
 DEFAULTS = {
     "language": "",          # ru | en; empty = system language
     "server_url": plat.local_ip(),  # адрес, который игра получает через -jbg.config serverUrl=...
+    "server_url_auto": True,  # определять IP этого компьютера заново при каждом запуске сервера
     "game_profile": "classic", # classic | tmp3 (Unreal)
     "tmp3_path": "",        # установленная Trivia Murder Party 3; резервная копия хранится в игре
     "qr_overlay": True,
@@ -43,6 +44,8 @@ DEFAULTS = {
     "cheat_highlight": True,  # подсвечивать найденные правильные варианты на кнопках
     "cheat_price": True,    # показывать цену картины (Дуракцион) пульсирующим ценником у картины
     "room_code": "",        # фиксированный код комнаты (пусто = случайный); можно свой/русский
+    "update_check": True,   # при запуске лаунчера искать новый Release и показывать, что в нём нового
+    "update_skipped": "",   # тег Release, о котором пользователь попросил не напоминать
 }
 
 TTS_ENGINES = ["auto", "silero", "piper", "espeak", "silent"]
@@ -61,15 +64,46 @@ def _path() -> Path:
     return plat.repo_root() / "launcher" / "localbox-settings.json"
 
 
+def _looks_auto(saved: str) -> bool:
+    """Старые настройки без server_url_auto: адрес домашней сети считаем определённым автоматически,
+    а домен, публичный IP или адрес VPN (Radmin, Hamachi, Tailscale) — введённым вручную."""
+    saved = (saved or "").strip()
+    return not saved or saved in ("localhost", "127.0.0.1") or plat._lan_rank(saved) < 2
+
+
 def load() -> dict:
     data = dict(DEFAULTS)
     try:
         p = _path()
         if p.exists():
-            data.update(json.loads(p.read_text(encoding="utf-8")))
+            saved = json.loads(p.read_text(encoding="utf-8"))
+            data.update(saved)
+            if "server_url_auto" not in saved:
+                data["server_url_auto"] = _looks_auto(saved.get("server_url", ""))
     except Exception:  # noqa: BLE001
         pass
     return data
+
+
+def server_host(cfg: dict | None = None) -> str:
+    """Адрес сервера: текущий IP компьютера в автоматическом режиме, иначе сохранённый вручную."""
+    cfg = cfg if cfg is not None else load()
+    if cfg.get("server_url_auto", True):
+        return plat.local_ip()
+    return (cfg.get("server_url") or "").strip() or plat.local_ip()
+
+
+def remember_host(host: str, log=print) -> None:
+    """Запоминает адрес последнего запуска и предупреждает, если IP компьютера сменился."""
+    cfg = load()
+    previous = (cfg.get("server_url") or "").strip()
+    if previous == host:
+        return
+    cfg["server_url"] = host
+    save(cfg)
+    if previous and cfg.get("server_url_auto", True):
+        from .i18n import tr
+        log(tr('IP компьютера изменился: {0} → {1}. Адрес для игроков и QR-код обновлены; в Steam скопируйте новую строку параметров запуска.', previous, host))
 
 
 def save(data: dict) -> bool:

@@ -62,6 +62,29 @@ server/render/
 /docs/testing.md
 /docs/testing.en.md
 
+# Готовые файлы Release (собираются tools/build-installers.py в dist/, прикрепляются к Release на GitHub)
+setup.exe
+setup-linux.run
+localbox-update.zip
+client-ru.zip
+SHA256SUMS
+LocalBox-android-*.apk
+/.build-tools/
+/launcher/update-state.json
+
+# Сборка Android: Go-библиотека, кэши Gradle и итоговый APK
+/android/dist/
+/android/.cache/
+/android/vpn/.gradle/
+/android/vpn/build/
+/android/vpn/app/build/
+/android/vpn/local.properties
+/android/vpn/app/src/main/jniLibs/
+/android/vpn/app/src/main/assets/games.json
+.gradle/
+*.keystore
+*.jks
+
 # Журналы и временные параметры установки
 *.log
 *.tmp

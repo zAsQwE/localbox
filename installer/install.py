@@ -169,8 +169,11 @@ def tts_install(target, runtime_dir, tts, voices, python=sys.executable, log=pri
 
 def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=False,
             russian=False, source=SOURCE, system_deps=True, log=print, cheat_content=None, tmp3_game=None, language=None,
-            trust=False):
+            trust=False, server_url=None):
     from setup import i18n
+    if server_url is not None and server_url.strip().lower() != "auto":
+        from setup.game_tls import server_address
+        server_url = server_address(server_url)
     selected_language = i18n.set_language(language or i18n.language())
     russian = bool(russian and selected_language == "ru")
     target = Path(target).expanduser().resolve()
@@ -240,6 +243,12 @@ def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=
         options["cheat_content_dir"] = cheat_content
     if game:
         options["jackbox10_path"] = str(Path(game).expanduser().resolve())
+    if server_url is not None:
+        automatic = server_url.strip().lower() == "auto"
+        options["server_url_auto"] = automatic
+        if not automatic:
+            options["server_url"] = server_url
+        log(tr('Адрес сервера: {0}', tr('определяется автоматически при каждом запуске') if automatic else server_url))
     write_json(target / "launcher" / "localbox-settings.json", options)
     if trust and os.name == "nt":  # Linux: nothing is installed, the Steam line carries -cafile
         # The user agreed in setup: one elevation prompt (Linux) or one Windows dialog.
@@ -273,12 +282,13 @@ def main():
     parser.add_argument("--dodo", action="store_true")
     parser.add_argument("--trust", action="store_true", help=tr('Сделать сертификат LocalBox доверенным для игр Jackbox'))
     parser.add_argument("--ru", action="store_true")
+    parser.add_argument("--server-url", help=tr('IP или имя сервера; auto — определять IP компьютера при каждом запуске'))
     parser.add_argument("--skip-system-deps", action="store_true")
     args = parser.parse_args()
     try:
         install(args.target, args.runtime, args.tts, [v for v in args.voices.split(",") if v], args.game,
                 args.dodo, args.ru, system_deps=not args.skip_system_deps, cheat_content=args.cheat_content, tmp3_game=args.tmp3_game, language=args.language,
-                trust=args.trust)
+                trust=args.trust, server_url=args.server_url)
     except (OSError, ValueError, RuntimeError) as error:
         print(tr('Установка не завершена: {0}', error), file=sys.stderr)
         return 1

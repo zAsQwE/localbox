@@ -62,9 +62,10 @@ trust=1
 russian=0
 run_after=0
 noninteractive=0
+server_url=""
 usage() {
     printf '%s\n' 'setup.sh [--latest|--local] [--language ru|en] [--gui|--console] [--target DIR] [--runtime DIR] [--tts none|piper|silero|both|espeak]' \
-        '         [--voices ru_RU-denis-medium,ru_RU-irina-medium] [--game JACKBOX10_DIR] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--dodo] [--no-trust] [--ru] [--run]' \
+        '         [--voices ru_RU-denis-medium,ru_RU-irina-medium] [--game JACKBOX10_DIR] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--dodo] [--no-trust] [--ru] [--server-url IP|auto] [--run]' \
         "$(localbox_text 'Установка с параметрами --target или --tts не задаёт вопросов.' 'Options: --language ru|en. --target or --tts runs without questions.')"
 }
 while [ "$#" -gt 0 ]; do
@@ -73,7 +74,7 @@ while [ "$#" -gt 0 ]; do
         --gui) mode=gui ;;
         --console) mode=console ;;
         --latest|--local) ;; # Already handled before starting the selected release.
-        --target|--runtime|--tts|--voices|--game|--cheat-content|--tmp3-game|--language)
+        --target|--runtime|--tts|--voices|--game|--cheat-content|--tmp3-game|--language|--server-url)
             if [ "$#" -lt 2 ]; then usage >&2; exit 2; fi
             key="$1"; shift
             case "$key" in
@@ -85,6 +86,7 @@ while [ "$#" -gt 0 ]; do
                 --tmp3-game) tmp3_game="$1" ;;
                 --game) game="$1"; dodo=1 ;;
                 --cheat-content) cheat_content="$1"; cheat_configured=1 ;;
+                --server-url) server_url="$1"; noninteractive=1 ;;
             esac ;;
         --dodo) dodo=1 ;;
         --no-trust) trust=0 ;;
@@ -140,6 +142,8 @@ if [ "$noninteractive" = 0 ] && [ -t 0 ]; then
     read -r -p "$(localbox_text 'Папка Trivia Murder Party 3 (Enter — без патча): ' 'Trivia Murder Party 3 folder (Enter — no patch): ')" tmp3_game
     read -r -p "$(localbox_text 'Папка с играми для читов (Enter — поиск в Steam): ' 'Game content for cheats (Enter — search Steam): ')" cheat_content
     cheat_configured=1
+    read -r -p "$(localbox_text 'IP сервера (Enter — определять автоматически при каждом запуске): ' 'Server IP (Enter — detect automatically on every start): ')" server_url
+    server_url="${server_url:-auto}"
     if [ "$LOCALBOX_LANGUAGE" = ru ]; then
         read -r -p 'Скачать русский веб-клиент? [y/N]: ' answer
         case "$answer" in y|Y|д|Д) russian=1;; esac
@@ -154,5 +158,6 @@ args+=(--language "$LOCALBOX_LANGUAGE")
 [ "$cheat_configured" = 0 ] || args+=(--cheat-content "$cheat_content")
 [ "$russian" = 0 ] || args+=(--ru)
 [ "$dodo" = 0 ] || args+=(--dodo)
+[ -z "$server_url" ] || args+=(--server-url "$server_url")
 python3 "$LOCALBOX_SOURCE/installer/install.py" "${args[@]}"
 if [ "$run_after" = 1 ]; then exec bash "$target/start-server.sh"; fi

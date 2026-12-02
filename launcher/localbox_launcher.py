@@ -186,7 +186,7 @@ def run_gui():
         call_ui(0, lambda: feedback_var.set(str(message)))
 
     cfg0 = settings.load()
-    url_var = tk.StringVar(value=(cfg0.get("server_url") or plat.local_ip()).strip())
+    url_var = tk.StringVar(value=settings.server_host(cfg0))
     state = {"engine": None, "qr_window": None, "qr_image": None, "qr_code": None,
              "qr_busy": False, "qr_error": None, "settings_window": None, "starting": False,
              "client_busy": False}
@@ -693,7 +693,13 @@ def run_gui():
         if state["engine"]:
             on_stop()
             return
-        host = url_var.get().strip() or "localhost"
+        cfg_now = settings.load()
+        if cfg_now.get("server_url_auto", True):
+            host = settings.server_host(cfg_now)
+            if url_var.get().strip() != host:
+                url_var.set(host)
+        else:
+            host = url_var.get().strip() or "localhost"
         state["starting"] = True
         server_appearance("starting")
         feedback_var.set(tr('Подготавливаем сервер…'))
@@ -708,6 +714,7 @@ def run_gui():
                 game_trust.heal(log=log)  # keep the CA trusted by all Jackbox builds
             if not engine.write_config(host, log=log):
                 call_ui(0, lambda: start_btn.set_enabled(True)); return
+            settings.remember_host(host, log=log)
             if not engine.deps_installed() and not engine.install_deps(log=log):
                 call_ui(0, lambda: start_btn.set_enabled(True)); return
             with lifecycle_lock:
@@ -749,10 +756,12 @@ def run_gui():
         state["settings_window"] = win
         cfg = settings.load()
         language_var = tk.StringVar(value=LANGUAGES[language()])
-        server_url_var = tk.StringVar(value=(cfg.get("server_url") or plat.local_ip()).strip())
+        server_url_auto_var = tk.BooleanVar(value=cfg.get("server_url_auto", True))
+        server_url_var = tk.StringVar(value=settings.server_host(cfg))
         qr_var = tk.BooleanVar(value=cfg.get("qr_overlay", True))
         qr_position_var = tk.StringVar(value=tr(dict(QR_POSITIONS).get(cfg.get("qr_position"), QR_POSITIONS[0][1])))
         auto_start_var = tk.BooleanVar(value=cfg.get("auto_start_full", False))
+        update_check_var = tk.BooleanVar(value=cfg.get("update_check", True))
         dl_var = tk.BooleanVar(value=cfg.get("download_missing", True))
         game_images_var = tk.BooleanVar(value=cfg.get("download_game_images", True))
         porthole_var = tk.BooleanVar(value=cfg.get("porthole_enabled", True))
@@ -907,9 +916,19 @@ def run_gui():
         ttk.Label(card, text=tr("Язык меняется сразу и сохраняется автоматически."),
                   style="Card.TLabel", foreground=MUTED, wraplength=WRAP).pack(anchor="w", pady=(4, 0))
         ttk.Label(card, text=tr('Адрес сервера (IP)'), style="Card.TLabel").pack(anchor="w", pady=(12, 5))
-        ttk.Entry(card, textvariable=server_url_var).pack(fill="x")
+        server_url_entry = ttk.Entry(card, textvariable=server_url_var)
+        server_url_entry.pack(fill="x")
+        def toggle_auto_ip():
+            if server_url_auto_var.get():
+                server_url_var.set(plat.local_ip())
+                server_url_entry.state(["disabled"])
+            else:
+                server_url_entry.state(["!disabled"])
+        ttk.Checkbutton(card, text=tr('Определять IP этого компьютера автоматически'), variable=server_url_auto_var,
+                        command=toggle_auto_ip, style="Card.TCheckbutton").pack(anchor="w", pady=(6, 0))
+        toggle_auto_ip()
         ttk.Label(card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
-                  text=tr('Укажите локальный IP этого компьютера. Этот же адрес нужен в параметре запуска игры в Steam. Команду можно скопировать на главном экране.')
+                  text=tr('Автоматически: при каждом запуске сервера LocalBox берёт текущий IP компьютера в домашней сети, вводить его заново не нужно. Снимите галочку, чтобы указать адрес вручную (Radmin VPN, Hamachi, VPS). Этот же адрес нужен в параметре запуска игры в Steam. Команду можно скопировать на главном экране.')
                   ).pack(anchor="w", pady=(4, 8))
         ttk.Checkbutton(card, text=tr('Показывать QR-код комнаты поверх игры'),
                         variable=qr_var, style="Card.TCheckbutton").pack(anchor="w")
@@ -922,6 +941,11 @@ def run_gui():
                         variable=auto_start_var, style="Card.TCheckbutton").pack(anchor="w", pady=(3, 0))
         ttk.Label(card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
                   text=tr('QR открывает локальный сайт с уже введённым кодом. Автостарт нажимает действие VIP «Все в сборе», когда достигнут лимит игроков.')
+                  ).pack(anchor="w", pady=(5, 8))
+        ttk.Checkbutton(card, text=tr('Проверять обновления при запуске'),
+                        variable=update_check_var, style="Card.TCheckbutton").pack(anchor="w")
+        ttk.Label(card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
+                  text=tr('Если на GitHub вышла новая версия LocalBox, лаунчер покажет, что в ней нового, и предложит обновиться.')
                   ).pack(anchor="w", pady=(5, 8))
         ttk.Checkbutton(card, text=tr('Поддержка Porthole (друзья через интернет)'),
                         variable=porthole_var, style="Card.TCheckbutton").pack(anchor="w")
@@ -1123,12 +1147,14 @@ def run_gui():
                   ).pack(anchor="w", pady=(4, 0))
 
         def save_close():
-            host = server_url_var.get().strip() or plat.local_ip()
+            cfg["server_url_auto"] = server_url_auto_var.get()
+            host = plat.local_ip() if cfg["server_url_auto"] else (server_url_var.get().strip() or plat.local_ip())
             cfg["server_url"] = host
             cfg["qr_overlay"] = qr_var.get()
             cfg["qr_position"] = next((code for code, label in QR_POSITIONS
                                        if qr_position_var.get() in (label, tr(label))), QR_POSITIONS[0][0])
             cfg["auto_start_full"] = auto_start_var.get()
+            cfg["update_check"] = update_check_var.get()
             cfg["download_missing"] = dl_var.get()
             cfg["download_game_images"] = game_images_var.get()
             cfg["porthole_enabled"] = porthole_var.get()
@@ -1239,6 +1265,7 @@ def run_gui():
                         if available:
                             update_btn.configure(text=tr('Обновить до {0}', available['tag_name']))
                             feedback_var.set(tr('Доступна новая версия. Кнопка обновления установит её и перезапустит лаунчер.'))
+                            show_release_notes(available)
                         else:
                             feedback_var.set(tr('Новых выпусков нет. LocalBox {0}.', manager.current_version(plat.repo_root())))
                     call_ui(0, checked)
@@ -1272,6 +1299,84 @@ def run_gui():
         threading.Thread(target=work, daemon=True).start()
     update_btn.configure(command=on_update)
 
+    def release_notes_text(release):
+        """Описание Release с GitHub (Markdown) в простом тексте для окна «Что нового»."""
+        lines = []
+        for line in (release.get("body") or "").replace("\r\n", "\n").split("\n"):
+            stripped = line.lstrip()
+            if stripped.startswith("#"):
+                line = stripped.lstrip("#").strip()
+            elif stripped[:2] in ("- ", "* ", "+ "):
+                line = line[:len(line) - len(stripped)] + "• " + stripped[2:]
+            lines.append(line.replace("**", "").replace("__", "").replace("`", ""))
+        text = "\n".join(lines).strip()[:20000]
+        return text or tr('Описание выпуска не указано.')
+
+    def show_release_notes(release):
+        existing = state.get("notes_window")
+        if existing and existing.winfo_exists():
+            existing.destroy()
+        window = tk.Toplevel(root)
+        state["notes_window"] = window
+        window.title(tr('Доступно обновление LocalBox'))
+        window.configure(bg=BG)
+        window.transient(root)
+        window.geometry(f"{min(620, window.winfo_screenwidth()-40)}x{min(460, window.winfo_screenheight()-80)}")
+        body = ttk.Frame(window, padding=20)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=tr('Вышла версия {0}', release.get("name") or release["tag_name"]),
+                  font=(FONT, 16, "bold")).pack(anchor="w")
+        ttk.Label(body, text=tr('Установлена {0}. Что нового:', updates.updater().current_version(plat.repo_root()))
+                  ).pack(anchor="w", pady=(4, 10))
+        actions = ttk.Frame(body)
+        actions.pack(fill="x", side="bottom", pady=(12, 0))
+        text_frame = ttk.Frame(body)
+        text_frame.pack(fill="both", expand=True)
+        scroll = ttk.Scrollbar(text_frame, orient="vertical")
+        scroll.pack(side="right", fill="y")
+        notes = tk.Text(text_frame, wrap="word", bg=FIELD, fg=FG, relief="flat", padx=10, pady=8,
+                        font=(FONT, 10), yscrollcommand=scroll.set, highlightthickness=0)
+        notes.insert("1.0", release_notes_text(release))
+        notes.configure(state="disabled")
+        notes.pack(side="left", fill="both", expand=True)
+        scroll.configure(command=notes.yview)
+        def update_now():
+            window.destroy()
+            on_update()
+        def skip():
+            cfg = settings.load()
+            cfg["update_skipped"] = release["tag_name"]
+            settings.save(cfg)
+            window.destroy()
+        ttk.Button(actions, text=tr('Обновить сейчас'), command=update_now).pack(side="left")
+        ttk.Button(actions, text=tr('Позже'), command=window.destroy).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text=tr('Не напоминать об этой версии'), command=skip).pack(side="right")
+        window.bind("<Escape>", lambda _e: window.destroy())
+
+    def auto_check_updates():
+        scheduled_jobs["update"] = None
+        cfg = settings.load()
+        if not cfg.get("update_check", True) or update_state["busy"] or update_state["release"]:
+            return
+        def work():
+            try:
+                available = updates.updater().latest_release(plat.repo_root())
+            except Exception as error:  # noqa: BLE001
+                print(tr('Не удалось проверить обновления: {0}', error), flush=True)
+                return
+            if not available:
+                return
+            def found():
+                if update_state["busy"] or update_state["release"]:
+                    return
+                update_state["release"] = available
+                update_btn.configure(text=tr('Обновить до {0}', available['tag_name']))
+                feedback_var.set(tr('Доступна новая версия. Кнопка обновления установит её и перезапустит лаунчер.'))
+                if available["tag_name"] != cfg.get("update_skipped"):
+                    show_release_notes(available)
+            call_ui(0, found)
+        threading.Thread(target=work, daemon=True).start()
+
     def on_close():
         closing.set()
         for job in scheduled_jobs.values():
@@ -1282,6 +1387,7 @@ def run_gui():
 
     drain()
     poll_qr()
+    scheduled_jobs["update"] = root.after(2500, auto_check_updates)
     log(tr('Готово. Нажмите «Запустить» — сертификат и права проверятся автоматически.'))
     if cfg0.get("game_profile") == "tmp3":
         log(tr('TMP3: после настройки подключения запусти игру через Steam и выбери локальную игру.'))
@@ -1334,7 +1440,8 @@ def parse_cli(argv):
 def run_server_cli(ip, no_web, local=None, tts=None, voice=None):
     """Серверный режим без GUI: серт + права на порты + запуск движка, лог в терминал."""
     import time
-    ip = ip or plat.local_ip()
+    explicit_ip = bool(ip)
+    ip = ip or settings.server_host()
     if local is not None or tts is not None or voice is not None:
         cfg = settings.load()
         if local is not None:
@@ -1362,6 +1469,8 @@ def run_server_cli(ip, no_web, local=None, tts=None, voice=None):
     # 2) конфиг движка
     if not engine.write_config(ip, log=print):
         sys.exit(1)
+    if not explicit_ip:
+        settings.remember_host(ip, log=print)
     # 3) права на порты 80/443
     if not plat.has_admin():
         print(tr('Порты 80/443 требуют прав. Выдаю node право (нужен sudo/pkexec)…'))

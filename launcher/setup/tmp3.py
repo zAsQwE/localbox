@@ -299,7 +299,7 @@ def main(argv=None):
         elif args.restore:
             restore(folder)
         else:
-            connect(folder, args.host or settings.load().get("server_url") or plat.local_ip())
+            connect(folder, args.host or settings.server_host())
     except (OSError, ValueError, RuntimeError, ssl.SSLError) as error:
         parser.exit(1, str(error) + "\n")
 

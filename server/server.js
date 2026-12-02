@@ -105,8 +105,28 @@ function disabledGame(req, res, tag, id) {
         " — Jackbox 12 выключен переменной LOCALBOX_ENABLE_PACK12=0.");
     return res.status(422).send({ ok: false, error: availability.message, errorCode: "game_disabled" });
 }
-app.post("/api/v2/rooms", (req, res) => {
-    const p = req.body || {};
+// Игры шлют параметры комнаты не только с Content-Type: application/json (тогда express.json тело
+// пропускает и комната не создаётся): принимаем JSON при любом типе, form-urlencoded и query-строку.
+const roomBodyText = express.text({ type: () => true, limit: "1mb" });
+function roomParams(req) {
+    let body = req.body;
+    if (typeof body === "string") {
+        const text = body.trim();
+        try { body = text.startsWith("{") ? JSON.parse(text) : Object.fromEntries(new URLSearchParams(text)); }
+        catch { body = {}; }
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
+    const p = Object.assign({}, req.query, body);
+    for (const key of ["audienceEnabled", "twitchLocked", "keepalive"])
+        if (typeof p[key] === "string") p[key] = p[key] === "true" || p[key] === "1";
+    for (const key of ["maxPlayers", "minPlayers"])
+        if (typeof p[key] === "string") p[key] = Number(p[key]) || undefined;
+    return p;
+}
+app.post("/api/v2/rooms", roomBodyText, (req, res) => {
+    const p = roomParams(req);
+    if (!p.userId || (!p.appTag && !p.appId))
+        console.warn("[room] запрос без userId/appTag (Content-Type: " + (req.headers["content-type"] || "нет") + "): " + JSON.stringify(p).slice(0, 300));
     if (availability.isDisabled(p.appTag, p.appId))
         return disabledGame(req, res, p.appTag, p.appId);
     if (!p.userId) return res.status(400).send({ ok: false, error: "missing required field userId" });

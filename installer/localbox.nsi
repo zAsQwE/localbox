@@ -28,7 +28,7 @@ Section "LocalBox"
   ${EndIf}
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\payload"
-  File /r "${PAYLOAD_DIR}/*"
+  File /r "${PAYLOAD_DIR}\*.*"
   StrCpy $LatestSwitch " -Latest"
   ${GetParameters} $SetupArgs
   ClearErrors

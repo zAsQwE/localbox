@@ -42,7 +42,8 @@ __LOCALBOX_PAYLOAD__
         with tarfile.open(fileobj=file, mode="w:gz") as archive:
             for path in sorted(stage.rglob("*")):
                 if path.is_file():
-                    info = archive.gettarinfo(str(path), arcname=str(path.relative_to(stage)))
+                    info = archive.gettarinfo(str(path), arcname=path.relative_to(stage).as_posix())
+                    info.mode = 0o755 if path.suffix == ".sh" else 0o644
                     info.uid = info.gid = 0
                     info.uname = info.gname = ""
                     with path.open("rb") as source:
@@ -82,7 +83,7 @@ def build(output_dir=None, windows=True, linux=True, makensis=None, version=None
             from update import version_tuple
             version_tuple(version)
             (stage / "version.json").write_text(json.dumps({"version": version.lstrip("v")}, indent=2) + "\n", encoding="utf-8")
-        manifest = {str(path.relative_to(stage)): hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest = {path.relative_to(stage).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                     for path in sorted(stage.rglob("*")) if path.is_file()}
         (stage / "installer" / "payload-sha256.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if windows:
@@ -93,7 +94,7 @@ def build(output_dir=None, windows=True, linux=True, makensis=None, version=None
         with zipfile.ZipFile(output_dir / "localbox-update.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(stage.rglob("*")):
                 if path.is_file():
-                    archive.write(path, str(path.relative_to(stage)))
+                    archive.write(path, path.relative_to(stage).as_posix())
     artifacts = [output_dir / name for enabled, name in ((windows, "setup.exe"), (linux, "setup-linux.run")) if enabled]
     artifacts.append(output_dir / "localbox-update.zip")
     if client_ru_archive:

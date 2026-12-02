@@ -1,5 +1,5 @@
 ﻿# Windows 10/11 x64, PowerShell 5.1. Общий код для setup.exe и install.bat.
-param([string]$Root = '', [string]$OptionsFile = '', [switch]$Prompt)
+param([string]$Root = '', [string]$OptionsFile = '', [switch]$Prompt, [switch]$Cli)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-i18n.ps1')
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -15,6 +15,40 @@ $options = @{language = $env:LOCALBOX_LANGUAGE; runtime = (Join-Path $Root 'runt
 if ($OptionsFile) {
     foreach ($line in Get-Content -LiteralPath $OptionsFile) {
         if ($line -match '^([^;\[=]+)=(.*)$') { $options[$matches[1].Trim()] = $matches[2] }
+    }
+}
+$runAfter = $false
+if ($Cli) {
+    $usage = @(
+        'install.bat [--console] [--language ru|en] [--runtime DIR] [--tts piper|silero|both|none] [--voices ru_RU-denis-medium,ru_RU-irina-medium]',
+        '            [--game JACKBOX10_DIR] [--dodo] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--ru] [--no-trust] [--server-url IP|auto] [--run]'
+    )
+    $cliArgs = @([regex]::Matches([string]$env:LOCALBOX_CLI_ARGS, '"([^"]*)"|(\S+)') | ForEach-Object {
+        if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value }
+    })
+    $withValue = @{'--language' = 'language'; '--runtime' = 'runtime'; '--tts' = 'tts'; '--voices' = 'voices'; '--game' = 'game';
+                   '--cheat-content' = 'cheat_content'; '--tmp3-game' = 'tmp3_game'; '--server-url' = 'server_url'}
+    for ($index = 0; $index -lt $cliArgs.Count; $index++) {
+        $argument = $cliArgs[$index]
+        if ($argument -in @('--help', '-h', '/?')) { $usage | ForEach-Object { Write-Host $_ }; exit 0 }
+        elseif ($withValue.ContainsKey($argument)) {
+            if ($index + 1 -ge $cliArgs.Count) { Write-Host (T 'Не указано значение для {0}' -Values @($argument)); $usage | ForEach-Object { Write-Host $_ }; exit 2 }
+            $index++
+            $options[$withValue[$argument]] = $cliArgs[$index]
+            if ($argument -eq '--game') { $options.dodo = '1' }
+        }
+        elseif ($argument -eq '--console') { $Prompt = $true }
+        elseif ($argument -eq '--dodo') { $options.dodo = '1' }
+        elseif ($argument -eq '--ru') { $options.russian = '1' }
+        elseif ($argument -eq '--no-trust') { $options.trust = '0' }
+        elseif ($argument -eq '--run') { $runAfter = $true }
+        else { Write-Host (T 'Неизвестный аргумент: {0}' -Values @($argument)); $usage | ForEach-Object { Write-Host $_ }; exit 2 }
+    }
+    if ($options.language -and $options.language -notin @('ru', 'en')) { Write-Host 'Language must be ru or en'; exit 2 }
+    if ($options.tts -notin @('piper', 'silero', 'both', 'none')) { Write-Host (T 'TTS для Windows: piper, silero, both или none.'); exit 2 }
+    $known = @('ru_RU-denis-medium', 'ru_RU-dmitri-medium', 'ru_RU-irina-medium', 'ru_RU-ruslan-medium')
+    if ($options.tts -in @('piper', 'both') -and (@($options.voices.Split(',') | Where-Object { $_ -notin $known }).Count -gt 0)) {
+        Write-Host (T 'Голоса Piper: {0}' -Values @(($known -join ', '))); exit 2
     }
 }
 Set-LocalBoxLanguage $options.language
@@ -37,6 +71,8 @@ if ($Prompt) {
     if ($options.game) { $options.dodo = '1' }
     $options.tmp3_game = Read-Host (T 'Папка Trivia Murder Party 3 (Enter — не устанавливать патч)')
     $options.cheat_content = Read-Host (T 'Папка с играми для читов (Enter — поиск в Steam)')
+    $answer = Read-Host (T 'IP сервера (Enter — определять автоматически при каждом запуске)')
+    $options.server_url = if ($answer) { $answer } else { 'auto' }
 }
 $options.language = $env:LOCALBOX_LANGUAGE
 if ($options.language -eq 'en') { $options.russian = '0' }
@@ -192,11 +228,13 @@ try {
         if ($options.dodo -eq '1') { $installArgs += '--dodo' }
         if ($options.russian -eq '1') { $installArgs += '--ru' }
         if ($options.trust -ne '0') { $installArgs += '--trust' }
+        if ($options.server_url) { $installArgs += @('--server-url', $options.server_url) }
     & $python @installArgs
     $status = $LASTEXITCODE
     if ($status -ne 0) { throw (T 'Установка не завершена (код {0}). Журнал: {1}' -Values @(($status), ($logfile))) }
     Write-Host (T 'LocalBox установлен. Запуск: start-server.bat')
     Stop-Transcript | Out-Null
+    if ($runAfter) { & (Join-Path $Root 'start-server.bat') '--gui'; exit $LASTEXITCODE }
     exit 0
 } catch {
     Write-Host (T 'Установка не завершена: {0}' -Values @(($_)))

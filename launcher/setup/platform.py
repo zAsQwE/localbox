@@ -100,21 +100,60 @@ def steam_library_candidates():
     return [p for p in paths if p.exists()]
 
 
+def _lan_rank(ip: str) -> int:
+    """Чем меньше, тем вероятнее это адрес домашней сети, а не VPN или служебный."""
+    import ipaddress
+
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return 99
+    if a.version != 4 or a.is_loopback or a.is_link_local or a.is_unspecified:
+        return 99
+    if a in ipaddress.ip_network("192.168.0.0/16"):
+        return 0
+    if a in ipaddress.ip_network("10.0.0.0/8") or a in ipaddress.ip_network("172.16.0.0/12"):
+        return 1
+    # Radmin VPN (26/8), Hamachi (25/8), Tailscale/CGNAT (100.64/10) и публичные адреса.
+    return 2
+
+
+def local_ips() -> list:
+    """Все IPv4-адреса машины, сначала адреса домашней сети."""
+    import socket
+
+    found = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.append(info[4][0])
+    except OSError:
+        pass
+    found = [ip for ip in dict.fromkeys(found) if _lan_rank(ip) < 99]
+    return sorted(found, key=_lan_rank)
+
+
 def local_ip() -> str:
     """Определяет основной локальный IP машины (для подключения телефонов в той же сети).
 
-    Не отправляет реальных пакетов — лишь выбирает исходящий сетевой интерфейс.
+    Не отправляет реальных пакетов — лишь выбирает исходящий сетевой интерфейс. Без интернета
+    (нет маршрута по умолчанию) берётся адрес сетевого интерфейса домашней сети.
     """
     import socket
 
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
-        return s.getsockname()[0]
-    except Exception:  # noqa: BLE001
-        return "127.0.0.1"
+        ip = s.getsockname()[0]
+        if _lan_rank(ip) < 2:
+            return ip
+    except OSError:
+        ip = None
     finally:
         s.close()
+    candidates = local_ips()
+    if candidates and (ip is None or _lan_rank(candidates[0]) < _lan_rank(ip)):
+        return candidates[0]
+    return ip or "127.0.0.1"
 
 
 def has_admin() -> bool:
