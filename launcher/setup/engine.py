@@ -1,8 +1,3 @@
-#
-#   LocalBox - local private server for Jackbox games
-#   Copyright (C) 2026 LocalBox contributors
-#   Licensed under the GNU Affero General Public License v3 or later.
-#
 """Запуск игрового сервера LocalBox (server/server.js) и генерация его config.json.
 
 Сервер слушает порты 80/443/38202/38203, поэтому node должен иметь право на привилегированные
