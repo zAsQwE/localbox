@@ -1,8 +1,3 @@
-#
-#   LocalBox - local private server for Jackbox games
-#   Copyright (C) 2026 LocalBox contributors
-#   Licensed under the GNU Affero General Public License v3 or later.
-#
 """Определение ОС, каталогов Steam и корня LocalBox."""
 
 import os
