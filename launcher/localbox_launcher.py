@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-#
-#   LocalBox - local private server for Jackbox games
-#   Copyright (C) 2026 LocalBox contributors
-#   Licensed under the GNU Affero General Public License v3 or later.
-#
 """GUI-лаунчер LocalBox: запуск сервера, подключение игроков и настройки.
 
 Движок (server/server.js) обслуживает все игры. Запуск:
