@@ -1,8 +1,3 @@
-#
-#   LocalBox - local private server for Jackbox games
-#   Copyright (C) 2026 LocalBox contributors
-#   Licensed under the GNU Affero General Public License v3 or later.
-#
 """Генерация локального TLS-сертификата для сервера без изменения хранилищ доверия.
 
 Поддерживает имена и IP-адреса (например, локальный IP 192.168.1.10, чтобы телефоны в той
