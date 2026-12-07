@@ -29,7 +29,7 @@
 | Где запущена игра | Параметры запуска |
 | --- | --- |
 | Windows | `-jbg.config serverUrl=IP` |
-| Linux | `SSL_CERT_FILE=Z:/path/your/folder/localbox/certs/localbox-ca-bundle.pem %command% -jbg.config serverUrl=IP protocol=http -cafile /path/your/folder/localbox/certs/localbox-ca-bundle.pem` |
+| Linux | `SSL_CERT_FILE=Z:/path/your/folder/localbox/certs/localbox-ca-bundle.pem %command% -jbg.config serverUrl=IP -cafile /path/your/folder/localbox/certs/localbox-ca-bundle.pem` |
 | Trivia Murder Party 3 | кнопка **«Патч Trivia Murder Party 3»** в лаунчере |
 
 На Windows установщик один раз спросит, доверять ли сертификату LocalBox: ответьте «Да».
