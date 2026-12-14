@@ -32,7 +32,7 @@
 | Linux | `SSL_CERT_FILE=Z:/path/your/folder/localbox/certs/localbox-ca-bundle.pem %command% -jbg.config serverUrl=IP -cafile /path/your/folder/localbox/certs/localbox-ca-bundle.pem` |
 | Trivia Murder Party 3 | кнопка **«Патч Trivia Murder Party 3»** в лаунчере |
 
-На Windows установщик один раз спросит, доверять ли сертификату LocalBox: ответьте «Да».
+На Windows установщик один раз спросит, доверять ли сертификату LocalBox: ответьте «Да». На Linux он предложит вписать сертификат в системное хранилище; без этого игра берёт его из строки запуска.
 
 ## Друзья через интернет
 
@@ -77,6 +77,11 @@ QR-код для входа появляется поверх игры. Подр
 - [Установщик и сборка Release](docs/install.md)
 - [Озвучка](docs/tts.md) · [Додо Ре Ми](docs/dodo-re-mi.md) · [Админские читы](docs/cheats.md)
 - [Android](android/README.md) · [Steam Deck](docs/steam-deck.md)
+
+## Используемые компоненты и источники
+
+Откуда взяты веб-клиенты, озвучка и остальные части, и под какими лицензиями —
+в [COMPONENTS.md](COMPONENTS.md) · [English](COMPONENTS.en.md).
 
 Проект создан с помощью Claude и Codex. Безопасность не гарантирована: используйте его
 в локальной сети или для игры с друзьями. LocalBox не связан с Jackbox Games, оригинальные игры
