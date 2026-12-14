@@ -27,10 +27,10 @@ The launcher builds the Steam line for you; there is no need to type it. What it
 | Where the game runs | Launch options |
 | --- | --- |
 | Windows | `-jbg.config serverUrl=IP` |
-| Linux | `SSL_CERT_FILE=Z:/…/localbox-ca-bundle.pem %command% -jbg.config serverUrl=IP protocol=http -cafile /…/localbox-ca-bundle.pem` |
+| Linux | `SSL_CERT_FILE=Z:/…/localbox-ca-bundle.pem %command% -jbg.config serverUrl=IP -cafile /…/localbox-ca-bundle.pem` |
 | Trivia Murder Party 3 | the **Patch Trivia Murder Party 3** button in the launcher |
 
-On Windows the installer asks once whether to trust the LocalBox certificate: answer Yes.
+On Windows the installer asks once whether to trust the LocalBox certificate: answer Yes. On Linux it offers to add the certificate to the system trust store; without it the game takes the certificate from the launch line.
 
 ## Friends over the internet
 
@@ -75,6 +75,11 @@ For router port forwarding, enable "Accept connections from outside the local ne
 - [Installer and building a Release](install.en.md)
 - [Speech](tts.en.md) · [Dodo Re Mi](dodo-re-mi.en.md) · [Admin cheats](cheats.en.md)
 - [Android](../android/README.md) · [Steam Deck](steam-deck.en.md)
+
+## Used components and sources
+
+Where the web clients, speech and other parts come from, and under which licenses —
+see [COMPONENTS.en.md](../COMPONENTS.en.md) · [Русский](../COMPONENTS.md).
 
 Created with Claude and Codex. Security is not guaranteed: use it on your local network or with friends.
 LocalBox is not affiliated with Jackbox Games; original games and assets belong to their owners.
