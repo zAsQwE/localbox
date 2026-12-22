@@ -9,6 +9,8 @@
   "Зависимости движка: {0}": "Engine dependencies: {0}",
   "Клиент: {0} ({1})": "Client: {0} ({1})",
   "Локальный IP: {0}": "Local IP: {0}",
+  "Локальная сеть не найдена": "No local network found",
+  "Локальная сеть не найдена. Подключитесь к Wi-Fi, Ethernet или точке доступа.": "No local network found. Connect to Wi-Fi, Ethernet or a hotspot.",
   "Права администратора: {0}": "Administrator privileges: {0}",
   "== LocalBox (сервер) == адрес: {0} | веб-клиент: {1} | режим: {2}": "== LocalBox (server) == address: {0} | player website: {1} | mode: {2}",
   "Проверить обновления": "Check for updates",

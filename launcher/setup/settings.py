@@ -16,7 +16,7 @@ from . import platform as plat
 
 DEFAULTS = {
     "language": "",          # ru | en; empty = system language
-    "server_url": plat.local_ip(),  # адрес, который игра получает через -jbg.config serverUrl=...
+    "server_url": "",  # адрес, который игра получает через -jbg.config serverUrl=...
     "server_url_auto": True,  # определять IP этого компьютера заново при каждом запуске сервера
     "game_profile": "classic", # classic | tmp3 (Unreal)
     "tmp3_path": "",        # установленная Trivia Murder Party 3; резервная копия хранится в игре
@@ -91,8 +91,8 @@ def server_host(cfg: dict | None = None) -> str:
     """Адрес сервера: текущий IP компьютера в автоматическом режиме, иначе сохранённый вручную."""
     cfg = cfg if cfg is not None else load()
     if cfg.get("server_url_auto", True):
-        return plat.local_ip()
-    return (cfg.get("server_url") or "").strip() or plat.local_ip()
+        return plat.lan_ip()
+    return (cfg.get("server_url") or "").strip() or plat.lan_ip()
 
 
 def remember_host(host: str, log=print) -> None:

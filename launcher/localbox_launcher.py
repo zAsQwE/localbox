@@ -13,6 +13,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -183,7 +184,8 @@ def run_gui():
     cfg0 = settings.load()
     url_var = tk.StringVar(value=settings.server_host(cfg0))
     state = {"engine": None, "qr_window": None, "qr_image": None, "qr_code": None,
-             "qr_busy": False, "qr_error": None, "settings_window": None, "starting": False}
+             "qr_busy": False, "qr_error": None, "settings_window": None, "starting": False,
+             "network_busy": False, "network_checked": time.monotonic()}
     qr_client = qr.QRClient()
     lifecycle_lock = threading.Lock()
 
@@ -262,9 +264,16 @@ def run_gui():
              font=(FONT, 9, "bold")).grid(row=0, column=0, sticky="w")
     player_url_var = tk.StringVar()
     command_var = tk.StringVar()
-    def refresh_address(*_):
+    def active_host():
         running = state.get("engine")
-        host = (getattr(running, "server_url", None) if running else None) or url_var.get().strip() or "localhost"
+        return (getattr(running, "server_url", None) if running else None) or url_var.get().strip()
+
+    def refresh_address(*_):
+        host = active_host()
+        if not host:
+            player_url_var.set(tr('Локальная сеть не найдена'))
+            command_var.set("")
+            return
         player_url_var.set("http://" + host)
         try:
             # The saved trust mode selects system roots or a process-local CA file.
@@ -286,8 +295,16 @@ def run_gui():
         root.clipboard_append(value)
         feedback_var.set(message)
 
+    def copy_network_value(variable, message):
+        if not state["engine"] and not state["starting"]:
+            url_var.set(settings.server_host())
+        if not active_host():
+            feedback_var.set(tr('Локальная сеть не найдена. Подключитесь к Wi-Fi, Ethernet или точке доступа.'))
+            return
+        copy_text(variable.get(), message)
+
     copy_address_btn = RoundedButton(connection, tr('Копировать'), width=110, height=38, radius=10,
-                                     command=lambda: copy_text(player_url_var.get(), tr('Адрес для игроков скопирован')))
+                                     command=lambda: copy_network_value(player_url_var, tr('Адрес для игроков скопирован')))
     copy_address_btn.grid(row=0, column=1, rowspan=2, padx=(12, 0))
 
     # Porthole (Steam port sharing): the friend's browser reaches this server on their own
@@ -350,7 +367,7 @@ def run_gui():
                              highlightthickness=1, highlightbackground=FIELD, highlightcolor=ACC)
     command_entry.grid(row=1, column=0, sticky="ew", ipady=10, ipadx=8)
     copy_command_btn = RoundedButton(steam, tr('Копировать serverUrl'), width=180, height=38, radius=10,
-                                     command=lambda: copy_text(command_var.get(), tr('Параметр запуска Steam скопирован')))
+                                     command=lambda: copy_network_value(command_var, tr('Параметр запуска Steam скопирован')))
     copy_command_btn.grid(row=1, column=1, padx=(12, 0))
 
     def open_tmp3():
@@ -651,7 +668,23 @@ def run_gui():
     def poll_qr():
         if closing.is_set():
             return
-        qr_enabled = bool(settings.load().get("qr_overlay", True))
+        cfg = settings.load()
+        qr_enabled = bool(cfg.get("qr_overlay", True))
+        if (not state["engine"] and not state["starting"] and not state["network_busy"]
+                and cfg.get("server_url_auto", True) and time.monotonic() - state["network_checked"] >= 5):
+            state["network_busy"] = True
+            state["network_checked"] = time.monotonic()
+            def detect_network():
+                try:
+                    host = plat.lan_ip()
+                    def detected():
+                        if (not state["engine"] and not state["starting"]
+                                and settings.load().get("server_url_auto", True) and host != url_var.get()):
+                            url_var.set(host)
+                    call_ui(0, detected)
+                finally:
+                    state["network_busy"] = False
+            threading.Thread(target=detect_network, daemon=True).start()
         if not state.get("engine") or not qr_enabled:
             hide_qr()
         elif not state["qr_busy"]:
@@ -683,13 +716,12 @@ def run_gui():
         if state["engine"]:
             on_stop()
             return
-        cfg_now = settings.load()
-        if cfg_now.get("server_url_auto", True):
-            host = settings.server_host(cfg_now)
-            if url_var.get().strip() != host:
-                url_var.set(host)
-        else:
-            host = url_var.get().strip() or "localhost"
+        host = settings.server_host()
+        if url_var.get().strip() != host:
+            url_var.set(host)
+        if not host:
+            feedback_var.set(tr('Локальная сеть не найдена. Подключитесь к Wi-Fi, Ethernet или точке доступа.'))
+            return
         state["starting"] = True
         server_appearance("starting")
         feedback_var.set(tr('Подготавливаем сервер…'))
@@ -728,6 +760,8 @@ def run_gui():
                 state["engine"].stop(); state["engine"] = None
         hide_qr()
         state["starting"] = False
+        if not closing.is_set():
+            url_var.set(settings.server_host())
         refresh_address()
         server_appearance("stopped")
         feedback_var.set(tr('Сервер остановлен'))
@@ -920,7 +954,7 @@ def run_gui():
         server_url_entry.pack(fill="x")
         def toggle_auto_ip():
             if server_url_auto_var.get():
-                server_url_var.set(plat.local_ip())
+                server_url_var.set(plat.lan_ip())
                 server_url_entry.state(["disabled"])
             else:
                 server_url_entry.state(["!disabled"])
@@ -1190,7 +1224,8 @@ def run_gui():
 
         def save_close():
             cfg["server_url_auto"] = server_url_auto_var.get()
-            host = plat.local_ip() if cfg["server_url_auto"] else (server_url_var.get().strip() or plat.local_ip())
+            cfg["server_url"] = server_url_var.get().strip()
+            host = settings.server_host(cfg)
             cfg["server_url"] = host
             cfg["qr_overlay"] = qr_var.get()
             cfg["qr_position"] = next((code for code, label in QR_POSITIONS
@@ -1428,7 +1463,9 @@ def run_gui():
     poll_qr()
     scheduled_jobs["update"] = root.after(2500, auto_check_updates)
     log(tr('Готово. Нажмите «Запустить» — сертификат и права проверятся автоматически.'))
-    if cfg0.get("game_profile") == "tmp3":
+    if not active_host():
+        log(tr('Локальная сеть не найдена. Подключитесь к Wi-Fi, Ethernet или точке доступа.'))
+    elif cfg0.get("game_profile") == "tmp3":
         log(tr('TMP3: после настройки подключения запусти игру через Steam и выбери локальную игру.'))
     else:
         log(tr('В игре Steam: параметры запуска  ') + command_var.get())
@@ -1443,7 +1480,7 @@ def check_environment():
     print(tr('Движок: {0} ({1})', engine.engine_dir(), tr('есть') if engine.engine_dir().exists() else tr('НЕТ')))
     print(tr('Зависимости движка: {0}', tr('установлены') if engine.deps_installed() else tr('нет (нужен npm i)')))
     print(tr('Клиент: {0} ({1})', engine.client_dir(), tr('есть') if engine.client_dir().exists() else tr('НЕТ')))
-    print(tr('Локальный IP: {0}', plat.local_ip()))
+    print(tr('Локальный IP: {0}', plat.lan_ip() or tr('Локальная сеть не найдена')))
     print(tr('Права администратора: {0}', plat.has_admin()))
 
 
@@ -1481,6 +1518,9 @@ def run_server_cli(ip, no_web, local=None, tts=None, voice=None):
     import time
     explicit_ip = bool(ip)
     ip = ip or settings.server_host()
+    if not ip:
+        print(tr('Локальная сеть не найдена. Подключитесь к Wi-Fi, Ethernet или точке доступа.'))
+        sys.exit(1)
     if local is not None or tts is not None or voice is not None:
         cfg = settings.load()
         if local is not None:

@@ -175,9 +175,12 @@ def steam_line(options, log=print, *, root=None):
     Games that were not given the certificate in setup (and the others just as well) take it
     from this line, so an installation ends with it.
     """
-    from setup import game_tls, platform as plat
+    from setup import game_tls, settings
     try:
-        address = plat.local_ip() if options.get("server_url_auto", True) else options.get("server_url") or plat.local_ip()
+        address = settings.server_host(options)
+        if not address:
+            log(tr('Локальная сеть не найдена. Подключитесь к Wi-Fi, Ethernet или точке доступа.'))
+            return
         log(tr('В игре Steam: параметры запуска  ') + game_tls.steam_launch_options(
             address, system_trust=options.get("game_trust", False), root=root))
     except ValueError:
