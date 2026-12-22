@@ -172,12 +172,13 @@ class EngineProcess:
         env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
         # TTS: движок и голос из настроек + python для Silero-воркера (тот же, что у лаунчера).
         _s = settings.load()
-        # Older application updates kept a plain asset folder. Provision the
-        # separate repository on first server start after that migration.
-        if (plat.repo_root() / "installer/client_download.py").is_file() and not (client_dir() / ".git").exists():
+        # A complete portable client works offline, even without Git metadata.
+        if (plat.repo_root() / "installer/client_download.py").is_file():
             from . import updates
             try:
-                updates.client().install_client(plat.repo_root(), log=self.on_log)
+                client = updates.client()
+                if not client.client_ready(plat.repo_root()):
+                    client.install_client(plat.repo_root(), log=self.on_log)
             except (OSError, ValueError, RuntimeError) as error:
                 self.on_log(str(error))
                 return False

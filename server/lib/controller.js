@@ -4,7 +4,7 @@ const path = require("node:path");
 const catalog = require("./controller-catalog.js");
 const availability = require("./game-availability.js");
 const language = require("./controller-language.js");
-const ROOT = path.join(__dirname, "../../client");
+const ROOT = catalog.roots.en;
 const active = () =>
   process.env.LOCALBOX_NO_CLIENT !== "1";
 function artwork(tag) {
@@ -133,7 +133,10 @@ function mount(app, rooms) {
         (req.params.language === "ru"
           ? catalog.resolve(catalog.roots.en, relative)
           : null);
-    if (!file) return res.sendStatus(404);
+    if (!file) {
+      console.warn("[controller] Missing asset: " + relative);
+      return res.sendStatus(404);
+    }
     req.url = "/" + relative;
     req.localboxAssetPrefix = "/localbox/assets/" + req.params.language + "/";
     require("../client.js").serveAsset(file, req, res);
@@ -201,6 +204,7 @@ function mount(app, rooms) {
         .send({ error: "Этот перевод или мод не установлен." });
     const game = catalog.games().find((g) => g.tag === room.appTag);
     const prefix = "/localbox/assets/" + entry.language + "/";
+    console.log("[controller] " + room.code + " " + room.appTag + " " + entry.id);
     res.set("Cache-Control", "no-store").send({
       script: prefix + entry.base + "/" + entry.file,
       css: entry.css.map((css) => prefix + entry.base + "/" + css),
@@ -242,7 +246,7 @@ function mount(app, rooms) {
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         })
-        .sendFile(path.join(ROOT, name)),
+        .sendFile(name === "play.js" ? path.join(__dirname, "controller-play.js") : path.join(ROOT, name)),
     );
   app.use("/localbox/controller", (_req, res) => res.sendStatus(404));
 }

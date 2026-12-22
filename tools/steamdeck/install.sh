@@ -39,9 +39,7 @@ fi
 
 say "Служба localbox"
 client=""
-for dir in client-ru client; do
-    if [ -d "$ROOT/$dir" ]; then client="Environment=LOCALBOX_CLIENT_DIR=../$dir"; break; fi
-done
+if [ -d "$ROOT/client" ]; then client="Environment=LOCALBOX_CLIENT_DIR=../client"; fi
 mkdir -p "$(dirname "$UNIT")" "${XDG_STATE_HOME:-$HOME/.local/state}/localbox"
 cat > "$UNIT" <<EOF
 [Unit]
@@ -61,7 +59,7 @@ Restart=on-failure
 RestartSec=3
 EOF
 systemctl --user daemon-reload
-[ -n "$client" ] || echo "Веб-клиент не найден (client-ru/ или client/) — см. docs/manual.md."
+[ -n "$client" ] || echo "Веб-клиент не найден (client/) — см. docs/manual.md."
 chmod +x "$ROOT/tools/steamdeck/jackbox.sh" "$ROOT/tools/steamdeck/qr-overlay.py"
 
 say "Готово"

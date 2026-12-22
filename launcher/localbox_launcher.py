@@ -263,7 +263,8 @@ def run_gui():
     player_url_var = tk.StringVar()
     command_var = tk.StringVar()
     def refresh_address(*_):
-        host = url_var.get().strip() or "localhost"
+        running = state.get("engine")
+        host = (getattr(running, "server_url", None) if running else None) or url_var.get().strip() or "localhost"
         player_url_var.set("http://" + host)
         try:
             # The saved trust mode selects system roots or a process-local CA file.
@@ -727,6 +728,7 @@ def run_gui():
                 state["engine"].stop(); state["engine"] = None
         hide_qr()
         state["starting"] = False
+        refresh_address()
         server_appearance("stopped")
         feedback_var.set(tr('Сервер остановлен'))
 

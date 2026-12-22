@@ -19,7 +19,7 @@ Files are in `tools/steamdeck/`:
 In Desktop Mode, in Konsole:
 
 1. Unpack LocalBox (a Release or `git clone`) anywhere, e.g. `~/LocalBox`.
-2. Put a web client into `client-ru/` or `client/` (see [manual setup](manual.en.md)).
+2. Put a web client into `client/` (see [manual setup](manual.en.md)).
 3. Run:
 
    ```sh

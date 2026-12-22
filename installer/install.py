@@ -38,6 +38,8 @@ def payload_files(source=SOURCE):
                 continue
             if path.name in ("config.json", "localbox-settings.json", "install-paths.json", "setup-options.ini"):
                 continue
+            if relative.as_posix() in ("installer/client_layout.py", "tools/fetch-fun.js"):
+                continue
             trusted_helper = relative.as_posix() == "launcher/setup/pki/windows-root-x64.exe"
             if path.is_file() and not path.is_symlink() and (trusted_helper or path.suffix in (".py", ".js", ".json", ".md", ".txt", ".ps1", ".sh", ".nsi", ".c", ".html", ".css", ".cmd")):
                 yield relative
@@ -68,7 +70,8 @@ def deploy(source, target, log=print):
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / relative, destination)
-    for obsolete in ("launcher/setup/porthole.py", "launcher/test_porthole.py", "docs/porthole.md",
+    for obsolete in ("installer/client_ru.py", "tools/fetch-jackbox-ru.py", "tools/fetch-mods.py",
+                     "launcher/setup/porthole.py", "launcher/test_porthole.py", "docs/porthole.md",
                      "launcher/setup/game_launch.py", "launcher/setup/start-game.ps1", "launcher/setup/start-game.sh",
                      "tools/export-game-connection.py", "launcher/requirements.txt",
                      "launcher/setup/pack12.py", "tools/connect-pack12.py", "tools/connect-pack12.ps1",

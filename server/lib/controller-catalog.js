@@ -5,9 +5,10 @@ const { layoutPaths, translationManifest, registryFiles } = require("./client-pa
 const { registry, literal } = require("./client-updates.js");
 const cache = new Map();
 const ROOT = path.resolve(__dirname, "../..");
+const clientRoot = path.resolve(ROOT, "server", process.env.LOCALBOX_CLIENT_DIR || "../client");
 const roots = {
-  en: path.join(ROOT, "client"),
-  ru: path.join(ROOT, "client"),
+  en: clientRoot,
+  ru: clientRoot,
 };
 
 // Parse literal registries without evaluating scripts from downloaded clients.

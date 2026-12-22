@@ -57,7 +57,7 @@ const REWRITE_HOSTS = [
     // API/бэкенды
     "ecast-prod-use2.jackboxgames.com", "ecast.jackboxgames.com",
     "jb-ecast.klucva.ru", "server.rujackbox.loamfy.com", "jack.nevpn2.fenst4r.live", "jack.fenst4r.live",
-    "api.jackbox.tv",
+    "api.jackbox.tv", "bundles.jackbox.tv",
     // канонические домены клиентов (гасят редирект на «настоящий» сайт)
     "dev.jackbox.tv", "www.jackbox.tv", "jackbox.tv",
     "www.jackbox.ru", "jackbox.ru",
@@ -195,7 +195,12 @@ function sendBuffer(buf, ext, req, res) {
             html = html.replace(/(["'`(])\/?((?:main|tdot|mods|true_translation|the_box|box|test|general|images|assets)\/)/g,
                 "$1" + req.localboxAssetPrefix + "$2");
         }
-        if (ext === ".css") html = patchLayout(html);
+        if (ext === ".css") {
+            // External font stylesheets can stall the entire game view on a
+            // LAN without Internet. The bundled fonts and CSS fallbacks work offline.
+            html = html.replace(/@import\s*(?:url\(\s*)?(["'])https:\/\/fonts\.googleapis\.com\/[^"']*\1\s*\)?[^;]*;/gi, "");
+            html = patchLayout(html);
+        }
         // Вставляем админ-оверлей (панельку читов) в HTML-страницы, если включены админы.
         if (ext === ".html" && admin.enabled()) {
             const tag = '<script src="/admin/overlay.js"></script>';
@@ -285,7 +290,7 @@ module.exports = function localboxClient(req, res, next) {
         return;
     }
 
-    // Нет ни в client-ru, ни в client -> пробуем докачать фирменный ассет с jackbox.ru и закэшировать.
+    // Optional explicit asset source for manual server configurations.
     const ext0 = path.extname(urlPath.split("?")[0]).toLowerCase();
     if (FETCH_ORIGIN && ASSET_EXT.has(ext0)) return fetchAndCache(urlPath, req, res, next);
     return next();

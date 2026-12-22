@@ -20,6 +20,14 @@ BRANCH = 'main'
 REQUIRED = ('index.html', 'app.js', 'style.css', 'play.html', 'play.js')
 
 
+def client_ready(target):
+    client = Path(target) / 'client'
+    return (client.is_dir() and not client.is_symlink() and
+            all((client / name).is_file() and not (client / name).is_symlink() for name in REQUIRED) and
+            (client / 'main').is_dir() and not (client / 'main').is_symlink() and
+            (client / '.localbox-ru.json').is_file() and not (client / '.localbox-ru.json').is_symlink())
+
+
 def find_git(target):
     target = Path(target)
     try:
@@ -109,12 +117,13 @@ def check_update(target):
 
 
 def validate_tree(target, client, ref='HEAD'):
-    listing = git(target, ['ls-tree', ref, '--', *REQUIRED, 'main'], cwd=client)
+    required = (*REQUIRED, '.localbox-ru.json')
+    listing = git(target, ['ls-tree', ref, '--', *required, 'main'], cwd=client)
     entries = {}
     for line in listing.splitlines():
         info, name = line.split('\t', 1)
         entries[name] = info.split()[:2]
-    for name in REQUIRED:
+    for name in required:
         if entries.get(name) not in (['100644', 'blob'], ['100755', 'blob']):
             raise ValueError(tr('В репозитории клиента отсутствуют необходимые файлы.'))
     if entries.get('main') != ['040000', 'tree']:
@@ -182,8 +191,22 @@ def sync_client(target, log=print):
 
 
 def install_client(target, runtime_dir=None, source=None, log=print):
-    sync_client(target, log)
-    return Path(target).resolve() / 'client'
+    target = Path(target).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    with update_lock(target):
+        # A complete portable client is usable offline. Explicit updates still
+        # adopt it as a Git checkout when the user requests an update.
+        if client_ready(target):
+            log(tr('Единый клиент уже установлен.'))
+        else:
+            _sync(target, log)
+        legacy = target / 'client-ru'
+        if legacy.is_dir() and not legacy.is_symlink() and client_ready(target):
+            # Preserve old translation data outside the unified checkout.
+            backup = Path(tempfile.mkdtemp(prefix='.localbox-client-backup-', dir=target)) / legacy.name
+            legacy.replace(backup)
+            log(tr('Прежняя папка клиента сохранена: {0}', backup))
+    return target / 'client'
 
 
 def update_client(target, log=print):

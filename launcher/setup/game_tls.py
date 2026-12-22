@@ -50,11 +50,8 @@ def steam_launch_options(host, *, system_trust=None, root=None):
             system_trust = options.get("game_trust", False)
         if system_trust:
             return launch_options(host)
-        location = Path(root) if root is not None else plat.repo_root()
-        # Automatic mode hosts the game and server on this PC. Phones still use
-        # the advertised LAN address; a manually chosen server remains respected.
-        game_host = "127.0.0.1" if options.get("server_url_auto", True) else host
-        return windows_launch_options(game_host, location / "certs/localbox-ca-bundle.pem")
+        location = (Path(root) if root is not None else plat.repo_root()).resolve()
+        return windows_launch_options(host, location / "certs/localbox-ca-bundle.pem")
     cafile = Path(root) / "certs/localbox-ca-bundle.pem" if root is not None and plat.is_linux() else game_cafile()
     if not cafile:
         return launch_options(host)

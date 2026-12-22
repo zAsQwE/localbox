@@ -36,9 +36,9 @@ Console installation asks separately, defaulting to No. `--no-trust` stores `gam
 even after a previous opt-in, so future launcher starts do not import a CA. It does not remove a CA already installed.
 
 Copy the complete Steam launch line from the launcher. Windows launches the game directly:
-`-cafile "C:\...\localbox-ca-bundle.pem" -jbg.config serverUrl=127.0.0.1`.
+`-cafile "C:\...\localbox-ca-bundle.pem" -jbg.config serverUrl=IP`.
 The CA option precedes `-jbg.config`; Windows needs no CMD, PowerShell, or `%command%` wrapper.
-Automatic mode uses loopback for the game on the same PC and the LAN address for phones.
+Automatic mode uses the current LAN address. The CA path is taken from the actual LocalBox installation folder.
 A manually selected server address is preserved. Copy the new Steam line after updating.
 Linux uses `SSL_CERT_FILE=Z:/.../localbox-ca-bundle.pem %command%`, `-jbg.config serverUrl=IP` and `-cafile`.
 CA-file mode leaves the system trust store unchanged. A user verified the direct Windows line with Pack 10;

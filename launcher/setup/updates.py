@@ -38,14 +38,10 @@ def client():
     return _installer("client_download")
 
 
-def client_layout():
-    return _installer("client_layout")
-
-
 def launch(archive, version, work):
     # Run a copy so the worker can replace its own installed source files on Windows.
     work = Path(work)
-    for name in ("update.py", "window.py", "theme.py", "client_layout.py"):
+    for name in ("update.py", "window.py", "theme.py"):
         shutil.copy2(plat.repo_root() / "installer" / name, work / name)
     # The detached worker must retain translations while replacing the installation.
     shutil.copy2(plat.repo_root() / "launcher/setup/i18n.py", work / "i18n.py")
