@@ -192,8 +192,11 @@ function sendBuffer(buf, ext, req, res) {
         if (req.localboxAssetPrefix) {
             // Keep each translation's assets in its own namespace, including
             // old new URL("main/...", self.location) references.
-            html = html.replace(/(["'`(])\/?((?:main|tdot|mods|true_translation|the_box|box|test|general|images|assets)\/)/g,
-                "$1" + req.localboxAssetPrefix + "$2");
+            html = html.replace(/(["'`(])(?:(https?:\/\/[^/"'`)\s]+)\/|\/?)(\b(?:main|tdot|mods|true_translation|the_box|box|test|general|images|assets)\/)/g,
+                (match, quote, origin, resource) => {
+                    if (origin && origin !== "http://" + reqHost && origin !== "https://" + reqHost) return match;
+                    return quote + (origin || "") + req.localboxAssetPrefix + resource;
+                });
         }
         if (ext === ".css") {
             // External font stylesheets can stall the entire game view on a

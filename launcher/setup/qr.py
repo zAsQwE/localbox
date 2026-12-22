@@ -50,18 +50,21 @@ class QRClient:
             return payload["room"]
         return self._read("/localbox/status", parse, timeout=3)
 
-    def fetch(self):
+    def fetch(self, image_size=None):
         room = self.status()
         if not room or room.get("qrVisible") is False:
             self.key = self.image = None
             return None, None
-        key = (room["code"], room["joinUrl"])
+        key = (room["code"], room["joinUrl"], image_size)
         if key != self.key:
             def parse(data):
                 if not data.startswith(b"\x89PNG\r\n\x1a\n"):
                     raise ValueError(tr('Сервер вернул некорректное изображение QR-кода.'))
                 return base64.b64encode(data).decode("ascii")
-            self.image = self._read("/localbox/qr.png?code=" + urllib.parse.quote(room["code"], safe=""), parse, timeout=5)
+            path = "/localbox/qr.png?code=" + urllib.parse.quote(room["code"], safe="")
+            if image_size is not None:
+                path += "&size=" + str(image_size)
+            self.image = self._read(path, parse, timeout=5)
             self.key = key
         return room, self.image
 
@@ -143,13 +146,23 @@ def monitor_layout():
 CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
 
 
-def overlay_position(width, height, monitors, anchor, fallback, corner="bottom-right"):
-    """Place the overlay in a corner of the launcher's monitor, not of the virtual desktop's
-    bounding box. Unknown corners fall back to bottom-right."""
+def overlay_monitor(monitors, anchor, fallback):
+    """Select the monitor containing the launcher."""
     ax, ay = anchor
     monitor = next((m for m in monitors if m.x <= ax < m.x + m.width and m.y <= ay < m.y + m.height), None)
     if monitor is None:
         monitor = next((m for m in monitors if m.primary), monitors[0] if monitors else fallback)
+    return monitor
+
+
+def overlay_image_size(monitor):
+    """Keep the QR compact on smaller displays and cap it on large ones."""
+    return max(64, min(224, min(monitor.width, monitor.height) // 5))
+
+
+def overlay_position(width, height, monitors, anchor, fallback, corner="bottom-right"):
+    """Place the overlay in a corner of the launcher's monitor."""
+    monitor = overlay_monitor(monitors, anchor, fallback)
     if corner not in CORNERS:
         corner = "bottom-right"
     vertical, horizontal = corner.split("-")

@@ -183,7 +183,7 @@ def run_gui():
 
     cfg0 = settings.load()
     url_var = tk.StringVar(value=settings.server_host(cfg0))
-    state = {"engine": None, "qr_window": None, "qr_image": None, "qr_code": None,
+    state = {"engine": None, "qr_window": None, "qr_image": None, "qr_code": None, "qr_image_size": None,
              "qr_busy": False, "qr_error": None, "settings_window": None, "starting": False,
              "network_busy": False, "network_checked": time.monotonic()}
     qr_client = qr.QRClient()
@@ -615,7 +615,7 @@ def run_gui():
                 pass
         state["qr_code"] = None
 
-    def show_qr(room, encoded_png, monitors, source_engine):
+    def show_qr(room, encoded_png, monitor, image_size, source_engine):
         options = settings.load()
         if closing.is_set() or state.get("engine") is not source_engine or not options.get("qr_overlay", True):
             return
@@ -629,31 +629,35 @@ def run_gui():
                     win.attributes("-topmost", True)
                 except tk.TclError:
                     pass
-                body = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+                body = tk.Frame(win, bg="#ffffff", padx=6, pady=5)
                 body.pack(fill="both", expand=True)
-                code_label = tk.Label(body, bg="#ffffff", fg="#15131f", font=("", 18, "bold"))
+                code_label = tk.Label(body, bg="#ffffff", fg="#15131f", borderwidth=0, padx=0, pady=1)
                 code_label.pack()
                 image_label = tk.Label(body, bg="#ffffff", borderwidth=0)
                 image_label.pack()
-                count_label = tk.Label(body, bg="#ffffff", fg="#4d4661", font=("", 10))
+                count_label = tk.Label(body, bg="#ffffff", fg="#4d4661", borderwidth=0, padx=0, pady=0)
                 count_label.pack(pady=(1, 0))
                 win._localbox_code_label = code_label
                 win._localbox_image_label = image_label
                 win._localbox_count_label = count_label
                 state["qr_window"] = win
-            if state["qr_code"] != (room["code"], room["joinUrl"]):
-                state["qr_image"] = tk.PhotoImage(master=root, data=encoded_png)
+            if state["qr_code"] != (room["code"], room["joinUrl"]) or state["qr_image_size"] != image_size:
+                image = tk.PhotoImage(master=root, data=encoded_png)
+                # Older running servers may still return the original 256px image.
+                factor = (max(image.width(), image.height()) + image_size - 1) // image_size
+                state["qr_image"] = image.subsample(factor) if factor > 1 else image
+                state["qr_image_size"] = image_size
             image = state["qr_image"]
             win._localbox_image_label.configure(image=image)
-            win._localbox_code_label.configure(text=room["code"])
+            win._localbox_code_label.configure(text=room["code"], wraplength=image_size,
+                                                font=(FONT, -max(9, min(22, image_size // 10)), "bold"))
             win._localbox_count_label.configure(
-                text=tr('Отсканируйте для входа · {0}/{1}', room['playerCount'], room['maxPlayers'])
+                text=tr('Отсканируйте для входа · {0}/{1}', room['playerCount'], room['maxPlayers']),
+                wraplength=image_size, font=(FONT, -max(8, min(13, image_size // 16)))
             )
             win.update_idletasks()
             width, height = win.winfo_reqwidth(), win.winfo_reqheight()
-            fallback = qr.Monitor(root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height())
-            anchor = (fallback.x + fallback.width // 2, fallback.y + fallback.height // 2)
-            x, y = qr.overlay_position(width, height, monitors, anchor, fallback, options.get("qr_position"))
+            x, y = qr.overlay_position(width, height, [monitor], (monitor.x, monitor.y), monitor, options.get("qr_position"))
             win.geometry(f"{width}x{height}+{x}+{y}")
             win.deiconify()
             win.lift()
@@ -690,15 +694,18 @@ def run_gui():
         elif not state["qr_busy"]:
             state["qr_busy"] = True
             source_engine = state["engine"]
+            fallback = qr.Monitor(root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height())
+            anchor = (fallback.x + fallback.width // 2, fallback.y + fallback.height // 2)
             def fetch_status():
                 try:
-                    room, png = qr_client.fetch()
+                    monitor = qr.overlay_monitor(qr.monitor_layout(), anchor, fallback)
+                    image_size = qr.overlay_image_size(monitor)
+                    room, png = qr_client.fetch(image_size)
                     state["qr_error"] = None
                     if not room:
                         call_ui(0, lambda: hide_qr() if state.get("engine") is source_engine else None)
                     else:
-                        monitors = qr.monitor_layout()
-                        call_ui(0, lambda r=room, p=png, m=monitors: show_qr(r, p, m, source_engine))
+                        call_ui(0, lambda: show_qr(room, png, monitor, image_size, source_engine))
                 except Exception as error:
                     message = str(error)
                     if state.get("engine") is source_engine and state["qr_error"] != message:

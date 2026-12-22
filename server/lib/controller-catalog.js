@@ -99,10 +99,16 @@ function clean(relative) {
 function resolve(root, relative, language = "en") {
   if (!clean(relative)) return null;
   const files = language === "ru" ? translationManifest(root).files : {};
-  for (const candidate of layoutPaths(relative)) {
+  const candidates = layoutPaths(relative);
+  // A translated alias in either directory layout takes precedence over
+  // English files at the original or flattened path.
+  const paths = [
+    ...candidates.filter(candidate => Object.hasOwn(files, candidate)).map(candidate => files[candidate]),
+    ...candidates.filter(candidate => !Object.hasOwn(files, candidate)),
+  ];
+  for (const mapped of paths) {
     let current = root,
       valid = true;
-    const mapped = Object.hasOwn(files, candidate) ? files[candidate] : candidate;
     for (const segment of mapped.split("/")) {
       current = path.join(current, segment);
       try {

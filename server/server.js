@@ -254,7 +254,9 @@ app.get("/localbox/qr.png", async (req, res) => {
     const status = localbox.roomStatus(room, serverUrl);
     if (!status) return res.status(404).send({ ok: false, error: "no active room" });
     try {
-        const png = await QRCode.toBuffer(status.joinUrl, { type: "png", errorCorrectionLevel: "M", margin: 2, width: 256 });
+        const requested = Number(req.query.size);
+        const width = Number.isInteger(requested) && requested >= 40 && requested <= 256 ? requested : 256;
+        const png = await QRCode.toBuffer(status.joinUrl, { type: "png", errorCorrectionLevel: "M", margin: 2, width });
         res.type("png").set("Cache-Control", "no-store").send(png);
     } catch (error) {
         res.status(500).send({ ok: false, error: String(error && error.message || error) });
