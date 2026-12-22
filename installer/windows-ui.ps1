@@ -90,9 +90,10 @@ public static class LocalBoxWindowTheme {
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
-    <Style TargetType="RadioButton">
+    <Style x:Key="CertificateModeRadio" TargetType="{x:Type RadioButton}">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
-      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Background" Value="{DynamicResource Bg}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
@@ -105,9 +106,9 @@ public static class LocalBoxWindowTheme {
             </StackPanel>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Dot" Property="Visibility" Value="Visible"/><Setter TargetName="Circle" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Dot" Property="Visibility" Value="Visible"/><Setter TargetName="Circle" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Face" Property="Background" Value="{DynamicResource Bg}"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Face" Property="Background" Value="{DynamicResource Bg}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Face" Property="Background" Value="{DynamicResource Bg}"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -181,8 +182,8 @@ public static class LocalBoxWindowTheme {
         </UniformGrid>
         <TextBlock x:Name="TtsHint" Text="Скачаются только отмеченные голоса." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
         <TextBlock Text="Сертификат LocalBox" FontWeight="SemiBold" Margin="0,12,0,4"/>
-        <RadioButton x:Name="GameOnly" GroupName="CertificateMode" Content="Только для игры (CA-файл)" IsChecked="True" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
-        <RadioButton x:Name="Trust" GroupName="CertificateMode" Content="Добавить CA в системное хранилище" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
+        <RadioButton x:Name="GameOnly" Style="{StaticResource CertificateModeRadio}" GroupName="CertificateMode" Content="Только для игры (CA-файл)" IsChecked="True" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
+        <RadioButton x:Name="Trust" Style="{StaticResource CertificateModeRadio}" GroupName="CertificateMode" Content="Добавить CA в системное хранилище" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
         <TextBlock Text="Без системной установки: скопируйте параметры запуска из лаунчера. Поддержка CA-файла зависит от сборки игры." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
       </StackPanel>
       <StackPanel Grid.Column="2">

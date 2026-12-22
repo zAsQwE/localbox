@@ -58,6 +58,9 @@ if (config.games) for (const k of ["appTags", "appIds", "maxPlayers", "minPlayer
 availability.registerGames(state.games);
 if (!availability.enabled()) console.log("[games] Jackbox 12 выключен (LOCALBOX_ENABLE_PACK12=0).");
 const serverUrl = state.serverUrl;
+const listenHost = network.listenHost(serverUrl);
+console.log("[node] " + process.version + " · " + process.platform + "/" + process.arch);
+if (listenHost) console.log("[net] IPv4: " + listenHost + "; адрес игры: " + serverUrl);
 // Кастомный код комнаты (вместо случайного) — задаётся в лаунчере. Пусто = случайный код.
 const ROOM_CODE = (process.env.LOCALBOX_ROOM_CODE || "").trim();
 if (ROOM_CODE) console.log("[room] код комнаты фиксирован: " + ROOM_CODE);
@@ -373,7 +376,9 @@ servers.forEach((entry) => {
     // самоподписанный серт) — обычный лог запросов это не покажет. Логируем такие обрывы.
     s.on("tlsClientError", (err, sock) => {
         const ip = sock && sock.remoteAddress;
-        if (!err || /ECONNRESET|EPIPE/.test(err.code || "")) return;
+        // Some Windows clients close a failed handshake without an "unknown ca"
+        // alert. Keep that failure visible too; the rate limit below prevents spam.
+        if (!err) return;
         // Plain HTTP on an HTTPS port is a client typo/health probe, not a certificate failure.
         if (/http request/i.test(err.message || "")) return;
         // A game retries failed TLS handshakes several times per second. Keep one actionable
@@ -397,7 +402,7 @@ servers.forEach((entry) => {
         else if (err.code === "EADDRINUSE" && entry.player && ++tries <= 20) {
             const next = port + 1 + (port + 1 === 38202 ? 2 : port + 1 === 38203 ? 1 : 0);   // свои порты не трогаем
             console.error("порт " + port + " занят — пробую " + next);
-            port = next; s.listen(port); return;
+            port = next; s.listen(port, listenHost); return;
         }
         else if (err.code === "EADDRINUSE") console.error("порт " + port + " занят — пропускаю");
         else console.error("порт " + port + ": " + err.message + " — пропускаю");
@@ -409,7 +414,7 @@ servers.forEach((entry) => {
         if (port === 38202) state.port38202 = true;
         console.log("LocalBox: порт " + port + (entry.player ? " (для телефонов)" : ""));
     });
-    s.listen(port);
+    s.listen(port, listenHost);
 });
 // Если через 3с не занялся ни один порт — сообщаем внятно.
 setTimeout(() => {

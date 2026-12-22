@@ -37,20 +37,24 @@ def launch_options(host):
 def steam_launch_options(host, *, system_trust=None, root=None):
     """The one Steam line the launcher shows.
 
-    Windows: system trust or a process-local CA wrapper. Linux: one line (see linux_launch_options), shown
+    Windows: system trust or a direct game-local CA option. Linux: one line (see linux_launch_options), shown
     from the first launcher start: the game CA file path never changes, so a line copied before
     the server first runs keeps working once the server writes that file.
     """
     from . import platform as plat
     if plat.is_windows():
-        from . import certs, settings
+        from . import settings
+        host = server_address(host)
+        options = settings.load()
         if system_trust is None:
-            system_trust = settings.load().get("game_trust", False)
+            system_trust = options.get("game_trust", False)
         if system_trust:
             return launch_options(host)
         location = Path(root) if root is not None else plat.repo_root()
-        return windows_launch_options(host, location / "certs/localbox-ca-bundle.pem",
-                                      location / "launcher/setup/start-game-with-ca.cmd")
+        # Automatic mode hosts the game and server on this PC. Phones still use
+        # the advertised LAN address; a manually chosen server remains respected.
+        game_host = "127.0.0.1" if options.get("server_url_auto", True) else host
+        return windows_launch_options(game_host, location / "certs/localbox-ca-bundle.pem")
     cafile = Path(root) / "certs/localbox-ca-bundle.pem" if root is not None and plat.is_linux() else game_cafile()
     if not cafile:
         return launch_options(host)
@@ -64,15 +68,13 @@ def _quoted(value):
     return '"' + value + '"' if " " in value else value
 
 
-def windows_launch_options(host, cafile, wrapper):
-    """Set the public CA for this game's process using a local CMD wrapper."""
+def windows_launch_options(host, cafile):
+    """Pack 10's verified order: runtime CA option before the game config group."""
     host = server_address(host)
-    cafile, wrapper = str(cafile), str(wrapper)
-    for path in (cafile, wrapper):
-        if not path or any(c in path for c in '\"\n\r%!?&|<>^'):
-            raise ValueError(tr('Недопустимый путь к файлу сертификатов игры.'))
-    return (f'cmd.exe /D /S /C ""{wrapper}" %command% -jbg.config serverUrl={host}'
-            f' -cafile "{cafile}""')
+    cafile = str(cafile)
+    if not cafile or any(c in cafile for c in '\"\n\r\0') or "%command%" in cafile.lower():
+        raise ValueError(tr('Недопустимый путь к файлу сертификатов игры.'))
+    return f'-cafile "{cafile}" -jbg.config serverUrl={host}'
 
 
 def linux_launch_options(host, cafile):

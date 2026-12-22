@@ -4,6 +4,7 @@ from .i18n import tr
 
 import base64
 from dataclasses import dataclass
+from http.client import HTTPException
 import json
 import re
 import subprocess
@@ -14,16 +15,40 @@ import urllib.request
 
 
 class QRClient:
-    def __init__(self, base_url="http://127.0.0.1:38202"):
-        self.base_url = base_url.rstrip("/")
+    def __init__(self, base_url=None, fallback_urls=()):
+        endpoints = ([base_url] if base_url else ["http://127.0.0.1:80", "http://127.0.0.1:38202",
+                                                "http://[::1]:80", "http://[::1]:38202"])
+        self.endpoints = tuple(dict.fromkeys(url.rstrip("/") for url in [*endpoints, *fallback_urls]))
+        self.base_url = self.endpoints[0]
         # The local server must remain reachable when the desktop uses an HTTP proxy.
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.key = None
         self.image = None
 
+    def _read(self, path, parse, timeout):
+        failures = []
+        # Try the last working listener first. Both HTTP ports are provided by
+        # LocalBox; this internal request never depends on system CA installation.
+        for base in dict.fromkeys((self.base_url, *self.endpoints)):
+            try:
+                with self.opener.open(base + path, timeout=timeout) as response:
+                    data = response.read(1024 * 1024 + 1)
+                if len(data) > 1024 * 1024:
+                    raise ValueError(tr('Слишком большой ответ локального сервера.'))
+                value = parse(data)
+                self.base_url = base
+                return value
+            except (OSError, ValueError, HTTPException) as error:
+                failures.append(base + ": " + str(error))
+        raise OSError(tr('Локальный HTTP-сервер не ответил: {0}', "; ".join(failures)))
+
     def status(self):
-        with self.opener.open(self.base_url + "/localbox/status", timeout=1.5) as response:
-            return json.loads(response.read().decode("utf-8")).get("room")
+        def parse(data):
+            payload = json.loads(data.decode("utf-8"))
+            if not isinstance(payload, dict) or payload.get("ok") is not True or "room" not in payload:
+                raise ValueError(tr('Порт вернул ответ другого приложения вместо LocalBox.'))
+            return payload["room"]
+        return self._read("/localbox/status", parse, timeout=3)
 
     def fetch(self):
         room = self.status()
@@ -32,12 +57,11 @@ class QRClient:
             return None, None
         key = (room["code"], room["joinUrl"])
         if key != self.key:
-            url = self.base_url + "/localbox/qr.png?code=" + urllib.parse.quote(room["code"], safe="")
-            with self.opener.open(url, timeout=2) as response:
-                png = response.read()
-            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise ValueError(tr('Сервер вернул некорректное изображение QR-кода.'))
-            self.image = base64.b64encode(png).decode("ascii")
+            def parse(data):
+                if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError(tr('Сервер вернул некорректное изображение QR-кода.'))
+                return base64.b64encode(data).decode("ascii")
+            self.image = self._read("/localbox/qr.png?code=" + urllib.parse.quote(room["code"], safe=""), parse, timeout=5)
             self.key = key
         return room, self.image
 

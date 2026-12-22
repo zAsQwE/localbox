@@ -9,7 +9,7 @@ Internet is needed only during installation.
 
 ## Windows
 
-1. Run `setup.exe`. It does not ask for administrator rights.
+1. Double-click `setup.exe`. It does not ask for administrator rights.
 2. Choose the language, the LocalBox folder (no spaces or non-Latin letters in the path) and voices.
 3. The client is cloned automatically from `zAsQwE/localbox-controller`. Optional: Jackbox 10 folder for Dodo Re Mi, games folder for cheats, TMP3 patch.
 4. Choose **Game only (CA file)**, the default, or **Add CA to the system trust store**, then click **Download**.
@@ -17,6 +17,8 @@ Internet is needed only during installation.
 5. Click **Open LocalBox**. Later use the LocalBox shortcut or `start-server.bat`.
 
 The installation log is `install.log` in the LocalBox folder.
+
+If the Windows setup window cannot open, a dialog reports the error and details are saved to `%TEMP%\LocalBox-setup-*.log`. No command prompt is needed to read the error.
 
 ## Linux
 
@@ -33,10 +35,14 @@ Both setup UIs offer **Game only (CA file)** and **Add CA to the system trust st
 Console installation asks separately, defaulting to No. `--no-trust` stores `game_trust=false`,
 even after a previous opt-in, so future launcher starts do not import a CA. It does not remove a CA already installed.
 
-Copy the complete Steam launch line from the launcher. Linux uses `SSL_CERT_FILE=Z:/.../localbox-ca-bundle.pem %command%`
-with `-jbg.config serverUrl=IP` and `-cafile`. Windows uses the bundled `start-game-with-ca.cmd`,
-setting `SSL_CERT_FILE` only for the game process. Support depends on the game's TLS library;
-system-store-only builds still need system trust. TLS verification stays enabled.
+Copy the complete Steam launch line from the launcher. Windows launches the game directly:
+`-cafile "C:\...\localbox-ca-bundle.pem" -jbg.config serverUrl=127.0.0.1`.
+The CA option precedes `-jbg.config`; Windows needs no CMD, PowerShell, or `%command%` wrapper.
+Automatic mode uses loopback for the game on the same PC and the LAN address for phones.
+A manually selected server address is preserved. Copy the new Steam line after updating.
+Linux uses `SSL_CERT_FILE=Z:/.../localbox-ca-bundle.pem %command%`, `-jbg.config serverUrl=IP` and `-cafile`.
+CA-file mode leaves the system trust store unchanged. A user verified the direct Windows line with Pack 10;
+other builds depend on their TLS library's support.
 
 Unattended installation (game-only CA is the default):
 

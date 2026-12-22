@@ -2,6 +2,16 @@
 
 const net = require("net");
 
+// Match an advertised IPv4 address explicitly. An unspecified listener can use
+// IPv6 without accepting IPv4 on every OS/network configuration.
+function listenHost(serverUrl) {
+    try {
+        const value = String(serverUrl || "localhost");
+        const hostname = new URL(value.includes("://") ? value : "https://" + value).hostname;
+        return net.isIPv4(hostname) ? "0.0.0.0" : undefined;
+    } catch { return undefined; }
+}
+
 // Controllers can use a different address and port from the game's host.
 function address(request, fallback = "localhost") {
     return { host: request.headers.host || fallback, secure: !!request.socket.encrypted };
@@ -56,4 +66,4 @@ function trustedOrigin(value, request, extra = new Set()) {
     } catch { return false; }
 }
 
-module.exports = { address, origin, stringify, isPrivateAddress, isLocalHost, trustedOrigin };
+module.exports = { listenHost, address, origin, stringify, isPrivateAddress, isLocalHost, trustedOrigin };

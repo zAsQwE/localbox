@@ -701,5 +701,8 @@
   "Новых dev-сборок нет.": "No new dev builds are available.",
   "Не удалось проверить dev-сборки: {0}": "Could not check dev builds: {0}",
   "Обновиться до dev-сборки (pre-release)": "Update to a dev build (pre-release)",
-  "Dev-сборка (pre-release): тестовая версия, возможны ошибки.": "Dev build (pre-release): a test version that may contain bugs."
+  "Dev-сборка (pre-release): тестовая версия, возможны ошибки.": "Dev build (pre-release): a test version that may contain bugs.",
+  "Слишком большой ответ локального сервера.": "The local server response is too large.",
+  "Локальный HTTP-сервер не ответил: {0}": "The local HTTP server did not respond: {0}",
+  "Порт вернул ответ другого приложения вместо LocalBox.": "The port returned another application instead of LocalBox."
 }

@@ -75,8 +75,7 @@ access in the firewall window on first start.
 Click **Copy serverUrl** and paste the line into Steam: **game → Properties → Launch Options**.
 
 - **Windows:** system trust uses `-jbg.config serverUrl=IP`. In **Game only** mode, copy the complete
-  `start-game-with-ca.cmd` line to pass the CA only to the game process. Support for
-  `SSL_CERT_FILE`/`-cafile` depends on the game build.
+  `-cafile "C:\...\localbox-ca-bundle.pem" -jbg.config serverUrl=127.0.0.1` line. The CA option precedes `-jbg.config`. Automatic mode uses loopback for the local game and the LAN address for phones. The system trust store is unchanged. This direct option order was verified with Pack 10 on Windows.
 - **Linux:** paste the whole line; it is long, that is expected. Add your own options
   (e.g. `--renderer=OpenGL`) at the end **after a space**.
 - **Trivia Murder Party 3:** click **Patch Trivia Murder Party 3** and choose the local server in the game.
