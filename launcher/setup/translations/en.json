@@ -692,5 +692,14 @@
   "Подготавливаем инструменты и загружаем недостающие сэмплы…": "Preparing instruments and downloading missing samples…",
   "Готово сэмплов инструментов: {0}. Нажми «Сохранить».": "Instrument samples ready: {0}. Click Save.",
   "Музыка и сэмплы сохраняются в LocalBox. Если в instruments есть только config.json, недостающие звуки загружаются с CDN Jackbox — нужен интернет. Файлы игры сохраняются. Для рендера нужен ffmpeg.": "Music and samples are saved in LocalBox. If instruments contains only config.json, missing sounds are downloaded from the Jackbox CDN and require Internet access. Game files are preserved. Rendering requires ffmpeg.",
-  "Сэмпл скачан не полностью: {0}/{1}.": "The sample download is incomplete: {0}/{1}."
+  "Сэмпл скачан не полностью: {0}/{1}.": "The sample download is incomplete: {0}/{1}.",
+  "Номер версии должен выглядеть как v1.2.0 или v1.2.0-dev.1.": "The version must look like v1.2.0 or v1.2.0-dev.1.",
+  "Некорректный номер предварительной версии.": "Invalid prerelease version number.",
+  "GitHub вернул некорректный список выпусков.": "GitHub returned an invalid release list.",
+  "Проверяю dev-сборки…": "Checking dev builds…",
+  "Доступна dev-сборка {0}.": "Dev build {0} is available.",
+  "Новых dev-сборок нет.": "No new dev builds are available.",
+  "Не удалось проверить dev-сборки: {0}": "Could not check dev builds: {0}",
+  "Обновиться до dev-сборки (pre-release)": "Update to a dev build (pre-release)",
+  "Dev-сборка (pre-release): тестовая версия, возможны ошибки.": "Dev build (pre-release): a test version that may contain bugs."
 }

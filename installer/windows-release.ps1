@@ -19,8 +19,16 @@ function Test-PayloadPath([string]$Name) {
 }
 
 function Get-ReleaseVersion([string]$Version) {
-    if ($Version -notmatch '^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$') { throw (T 'Неверный номер версии Release: {0}' -Values @(($Version))) }
-    return (@([int]$matches[1], [int]$matches[2], [int]$matches[3]) -join '.')
+    if ($Version -notmatch '^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$') { throw (T 'Неверный номер версии Release: {0}' -Values @(($Version))) }
+    $base = (@([int]$matches[1], [int]$matches[2], [int]$matches[3]) -join '.')
+    $suffix = $matches[4]
+    if ($suffix) {
+        foreach ($part in $suffix.Split('.')) {
+            if ($part -match '^0[0-9]+$') { throw (T 'Неверный номер версии Release: {0}' -Values @(($Version))) }
+        }
+        return "$base-$suffix"
+    }
+    return $base
 }
 
 function Get-ReleaseAssetUrl($Asset) {
@@ -99,7 +107,7 @@ function Expand-VerifiedRelease([string]$Archive, [string]$Payload, [string]$Ver
             if ($actual -cne $property.Value) { throw (T 'Повреждён файл Release: {0}' -Values @(($($property.Name)))) }
         }
         $actualVersion = (Read-ZipText ($package.GetEntry('version.json')) | ConvertFrom-Json).version
-        if ((Get-ReleaseVersion $actualVersion) -ne (Get-ReleaseVersion $Version)) { throw (T 'Версия архива не совпадает с тегом Release.') }
+        if ((Get-ReleaseVersion $actualVersion) -cne (Get-ReleaseVersion $Version)) { throw (T 'Версия архива не совпадает с тегом Release.') }
         New-Item -ItemType Directory -Force -Path $Payload | Out-Null
         foreach ($entry in $entries) {
             $file = Join-Path $Payload $entry.FullName

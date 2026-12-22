@@ -53,6 +53,8 @@ git clone --depth 1 --single-branch https://github.com/zAsQwE/localbox-controlle
 new objects and fast-forwards the existing checkout without cloning it again. Local edits are
 preserved. When migrating an old client, its folder is saved in `.localbox-client-backup-*/client`.
 
+The Server settings tab has an **Update to a dev build (pre-release)** button below the game image and emoji download option. It separately checks GitHub prereleases, shows the release notes, and offers to install the selected build. Normal and automatic checks use stable releases. Dev tags may look like `v1.2.3-dev.1`; `version.json` must match the tag without the leading `v`.
+
 ## 4. Start
 
 - Windows: `start-server.bat`.

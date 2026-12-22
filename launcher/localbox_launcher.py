@@ -904,6 +904,15 @@ def run_gui():
         language_combo.bind("<<ComboboxSelected>>", change_language)
         ttk.Label(card, text=tr("Язык меняется сразу и сохраняется автоматически."),
                   style="Card.TLabel", foreground=MUTED, wraplength=WRAP).pack(anchor="w", pady=(4, 0))
+        service_buttons = ttk.Frame(card, style="Card.TFrame")
+        service_buttons.pack(anchor="w", pady=(10, 0))
+        cert_settings_btn = ttk.Button(service_buttons, text=tr('Обновить сертификат'))
+        cert_settings_btn.pack(side="left")
+        ports_settings_btn = ttk.Button(service_buttons, text=tr('Права на порты'))
+        ports_settings_btn.pack(side="left", padx=(6, 0))
+        cert_settings_btn.configure(command=lambda: on_cert(cert_settings_btn, server_url_var.get()))
+        ports_settings_btn.configure(command=lambda: on_ports(ports_settings_btn))
+
         ttk.Label(card, text=tr('Адрес сервера (IP)'), style="Card.TLabel").pack(anchor="w", pady=(12, 5))
         server_url_entry = ttk.Entry(card, textvariable=server_url_var)
         server_url_entry.pack(fill="x")
@@ -951,14 +960,43 @@ def run_gui():
         ttk.Label(card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
                   text=tr('Изображения игр скачиваются с CDN Jackbox и сохраняются в кэш; селфи остаются на сервере. Для игры без интернета отключите загрузку изображений: доступны будут только уже сохранённые файлы. Телефоны подключаются по локальной сети.')
                   ).pack(anchor="w", pady=(6, 0))
-        service_buttons = ttk.Frame(card, style="Card.TFrame")
-        service_buttons.pack(anchor="w", pady=(10, 0))
-        cert_settings_btn = ttk.Button(service_buttons, text=tr('Обновить сертификат'))
-        cert_settings_btn.pack(side="left")
-        ports_settings_btn = ttk.Button(service_buttons, text=tr('Права на порты'))
-        ports_settings_btn.pack(side="left", padx=(6, 0))
-        cert_settings_btn.configure(command=lambda: on_cert(cert_settings_btn, server_url_var.get()))
-        ports_settings_btn.configure(command=lambda: on_ports(ports_settings_btn))
+        def check_dev_update():
+            if update_state["busy"] or state["starting"]:
+                settings_feedback.set(tr('Дождитесь окончания проверки или загрузки обновления.'))
+                return
+            update_state["busy"] = True
+            update_btn.configure(state="disabled")
+            dev_button.configure(state="disabled")
+            settings_feedback.set(tr('Проверяю dev-сборки…'))
+            def work():
+                try:
+                    available = updates.updater().latest_prerelease(plat.repo_root())
+                    def checked():
+                        if not win.winfo_exists():
+                            return
+                        if available:
+                            settings_feedback.set(tr('Доступна dev-сборка {0}.', available['tag_name']))
+                            show_release_notes(available, install=lambda: on_update(selected_release=available))
+                        else:
+                            settings_feedback.set(tr('Новых dev-сборок нет.'))
+                    call_ui(0, checked)
+                except Exception as error:
+                    message = tr('Не удалось проверить dev-сборки: {0}', error)
+                    log(message)
+                    def failed():
+                        if win.winfo_exists():
+                            settings_feedback.set(message)
+                    call_ui(0, failed)
+                finally:
+                    def finished():
+                        update_state["busy"] = False
+                        update_btn.configure(state="normal")
+                        if win.winfo_exists():
+                            dev_button.configure(state="normal")
+                    call_ui(0, finished)
+            threading.Thread(target=work, daemon=True).start()
+        dev_button = ttk.Button(card, text=tr('Обновиться до dev-сборки (pre-release)'), command=check_dev_update)
+        dev_button.pack(fill="x", pady=(12, 0))
 
         # --- озвучка (TTS) ---
         card2 = ttk.Frame(left, style="Card.TFrame", padding=20)
@@ -1227,12 +1265,12 @@ def run_gui():
         update_state["client_available"] = False
         return tr('Клиент обновлён.')
 
-    def on_update():
+    def on_update(selected_release=None):
         if update_state["busy"] or state["starting"]:
             return
         update_state["busy"] = True
         update_btn.configure(state="disabled")
-        release = update_state["release"]
+        release = selected_release or update_state["release"]
         feedback_var.set(tr('Скачиваю обновление…') if release else tr('Проверяю новые Releases…'))
         def work():
             directory = None
@@ -1299,7 +1337,7 @@ def run_gui():
         text = "\n".join(lines).strip()[:20000]
         return text or tr('Описание выпуска не указано.')
 
-    def show_release_notes(release):
+    def show_release_notes(release, install=None):
         existing = state.get("notes_window")
         if existing and existing.winfo_exists():
             existing.destroy()
@@ -1315,6 +1353,9 @@ def run_gui():
                   font=(FONT, 16, "bold")).pack(anchor="w")
         ttk.Label(body, text=tr('Установлена {0}. Что нового:', updates.updater().current_version(plat.repo_root()))
                   ).pack(anchor="w", pady=(4, 10))
+        if release.get("prerelease"):
+            ttk.Label(body, text=tr('Dev-сборка (pre-release): тестовая версия, возможны ошибки.'),
+                      wraplength=540).pack(anchor="w", pady=(0, 10))
         actions = ttk.Frame(body)
         actions.pack(fill="x", side="bottom", pady=(12, 0))
         text_frame = ttk.Frame(body)
@@ -1329,7 +1370,7 @@ def run_gui():
         scroll.configure(command=notes.yview)
         def update_now():
             window.destroy()
-            on_update()
+            (install or on_update)()
         def skip():
             cfg = settings.load()
             cfg["update_skipped"] = release["tag_name"]
@@ -1337,7 +1378,8 @@ def run_gui():
             window.destroy()
         ttk.Button(actions, text=tr('Обновить сейчас'), command=update_now).pack(side="left")
         ttk.Button(actions, text=tr('Позже'), command=window.destroy).pack(side="left", padx=(8, 0))
-        ttk.Button(actions, text=tr('Не напоминать об этой версии'), command=skip).pack(side="right")
+        if not release.get("prerelease"):
+            ttk.Button(actions, text=tr('Не напоминать об этой версии'), command=skip).pack(side="right")
         window.bind("<Escape>", lambda _e: window.destroy())
 
     def auto_check_updates():

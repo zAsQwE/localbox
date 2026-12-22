@@ -87,10 +87,16 @@ def update_workspace(target):
 
 
 def version_tuple(value):
-    match = re.fullmatch(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(value).strip())
+    match = re.fullmatch(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", str(value).strip())
     if not match:
-        raise ValueError(tr('Номер версии должен выглядеть как v1.2.0 или 1.2.0.'))
-    return tuple(int(part or 0) for part in match.groups())
+        raise ValueError(tr('Номер версии должен выглядеть как v1.2.0 или v1.2.0-dev.1.'))
+    major, minor, patch, suffix = match.groups()
+    identifiers = []
+    for part in suffix.split(".") if suffix else []:
+        if part.isdigit() and len(part) > 1 and part.startswith("0"):
+            raise ValueError(tr('Некорректный номер предварительной версии.'))
+        identifiers.append((0, int(part)) if part.isdigit() else (1, part))
+    return int(major), int(minor or 0), int(patch or 0), not bool(suffix), tuple(identifiers)
 
 
 def current_version(root):
@@ -126,6 +132,36 @@ def latest_release(root=None):
     if root is not None and version_tuple(release["tag_name"]) <= version_tuple(current_version(root)):
         return None
     return release
+
+
+def latest_prerelease(root=None):
+    """Explicit dev check; ordinary setup and automatic checks remain stable-only."""
+    try:
+        with request(f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100") as response:
+            data = response.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024:
+            raise ValueError(tr('Слишком большой ответ GitHub.'))
+        releases = json.loads(data)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        if error.code in (403, 429):
+            raise RuntimeError(tr('GitHub ограничил запросы. Повторите проверку позднее.')) from error
+        raise
+    if not isinstance(releases, list):
+        raise ValueError(tr('GitHub вернул некорректный список выпусков.'))
+    current = version_tuple(current_version(root)) if root is not None else None
+    candidates = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease") is not True:
+            continue
+        try:
+            version = version_tuple(release.get("tag_name", ""))
+        except ValueError:
+            continue
+        if current is None or version > current:
+            candidates.append((version, str(release.get("published_at") or ""), release))
+    return max(candidates, key=lambda item: item[:2])[2] if candidates else None
 
 
 def asset_url(asset):
