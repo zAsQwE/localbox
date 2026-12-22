@@ -41,6 +41,7 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
     style.configure("TEntry", padding=3 if compact else 5)
     style.configure("TCombobox", padding=3 if compact else 5)
     style.configure("TCheckbutton", padding=(0, 2))
+    style.configure("TRadiobutton", padding=(0, 2))
     style.configure("Title.TLabel", font=(font, 17 if compact else 21, "bold"))
     style.configure("Section.TLabel", font=(font, 10, "bold"))
     style.configure("Download.TButton", padding=(18, 5))
@@ -241,7 +242,7 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
         details.configure(bg=colors["bg"])
         status_label.configure(bg=colors["bg"])
         style.configure(".", background=colors["bg"], foreground=colors["fg"])
-        for name in ("TFrame", "TLabel", "TCheckbutton"):
+        for name in ("TFrame", "TLabel", "TCheckbutton", "TRadiobutton"):
             style.configure(name, background=colors["bg"], foreground=colors["fg"])
         style.configure("Muted.TLabel", foreground=colors["muted"])
         for name in ("TEntry", "TCombobox"):
@@ -258,10 +259,16 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
                         bordercolor=colors["accent"], lightcolor=colors["accent"], darkcolor=colors["accent"])
         style.map("Download.TButton", background=[("disabled", colors["border"]), ("active", colors["accent"])],
                   foreground=[("disabled", colors["muted"]), ("!disabled", colors["on_accent"])])
-        style.configure("TCheckbutton", indicatorbackground=colors["field"], indicatorforeground=colors["on_accent"])
-        style.map("TCheckbutton", background=[("active", colors["bg"])],
-                  foreground=[("disabled", colors["muted"])],
-                  indicatorbackground=[("disabled", colors["border"]), ("selected", colors["accent"])])
+        for name in ("TCheckbutton", "TRadiobutton"):
+            style.configure(name, indicatorbackground=colors["field"], indicatorforeground=colors["fg"],
+                            upperbordercolor=colors["border"], lowerbordercolor=colors["border"],
+                            focuscolor=colors["accent"])
+            style.map(name, background=[("disabled", colors["bg"]), ("!disabled", colors["bg"])],
+                      foreground=[("disabled", colors["muted"]), ("!disabled", colors["fg"])],
+                      indicatorbackground=[("disabled", colors["border"]), ("selected", colors["accent"]),
+                                           ("!selected", colors["field"])],
+                      indicatorforeground=[("disabled", colors["muted"]), ("selected", colors["on_accent"]),
+                                           ("!selected", colors["fg"])])
         style.configure("Horizontal.TProgressbar", background=colors["accent"], troughcolor=colors["field"],
                         bordercolor=colors["border"])
         style.configure("Vertical.TScrollbar", background=colors["field"], troughcolor=colors["bg"],
