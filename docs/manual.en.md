@@ -42,16 +42,16 @@ Or download the ZIP from the project page and unpack it. The folder path must ha
 
 ## 3. Web client for phones
 
-The client is not in the repository; get it separately. One of the two is enough:
+The installer clones `zAsQwE/localbox-controller` through Git automatically.
+For manual installation into an empty `client` directory:
 
-- **English** — into the `client` folder:
-  ```sh
-  git clone https://github.com/DdejjCAT/jackbox.tv client
-  ```
-- **Russian** — the **Download Russian client** button in the launcher (after step 4) or:
-  ```sh
-  python3 tools/fetch-jackbox-ru.py
-  ```
+```sh
+git clone --depth 1 --single-branch https://github.com/zAsQwE/localbox-controller.git client
+```
+
+**Check for updates** checks both LocalBox and its client. When the client changes, Git downloads
+new objects and fast-forwards the existing checkout without cloning it again. Local edits are
+preserved. When migrating an old client, its folder is saved in `.localbox-client-backup-*/client`.
 
 ## 4. Start
 
@@ -72,13 +72,14 @@ access in the firewall window on first start.
 
 Click **Copy serverUrl** and paste the line into Steam: **game → Properties → Launch Options**.
 
-- **Windows:** the line is `-jbg.config serverUrl=IP`. After a manual install click **Renew certificate**
-  in Settings once and answer Yes in the Windows dialog. Without it games won't connect to the server.
+- **Windows:** system trust uses `-jbg.config serverUrl=IP`. In **Game only** mode, copy the complete
+  `start-game-with-ca.cmd` line to pass the CA only to the game process. Support for
+  `SSL_CERT_FILE`/`-cafile` depends on the game build.
 - **Linux:** paste the whole line; it is long, that is expected. Add your own options
   (e.g. `--renderer=OpenGL`) at the end **after a space**.
 - **Trivia Murder Party 3:** click **Patch Trivia Murder Party 3** and choose the local server in the game.
-- **Game on another computer:** the same line with the IP of the computer running LocalBox. On Windows that
-  computer also needs LocalBox and one **Renew certificate** with the server IP.
+- **Game on another computer:** use the server's IP and establish trust in that server's public CA
+  on the gaming computer. A separate LocalBox installation has a different CA.
 
 ## 6. Connect players
 
@@ -107,7 +108,7 @@ working for Wi-Fi players. If you don't need Porthole, untick **Porthole support
 | Linux: the game crashes with `vkDeviceWaitIdle: Invalid device` | Add ` --renderer=OpenGL` at the end of the launch options (with a space before it). |
 | The game keeps "connecting" and the server log is empty | The IP in Settings is not this computer's IP, or the server is not running. Check the IP and the launch line. |
 | A phone cannot open the site | The phone is on another network (guest Wi-Fi, mobile data) or the Windows firewall blocked Node.js. |
-| The site has no controller and offers **Update client** | Click it: a fresh English client is downloaded. |
+| The site has no controller and offers **Update client** | Click it: the shared client repository is updated through Git. |
 | `EADDRINUSE :80` or `:443` | Another program holds the port (nginx, Apache, IIS, Skype). Find it: `sudo ss -ltnp \| grep -E ':(80\|443)\b'` on Linux, `netstat -ano \| findstr :80` on Windows. |
 | `EADDRINUSE :38203` | A previous server is still running: `pkill -f server/server.js` (Linux) or end `node.exe` in Task Manager. |
 | Linux: `EACCES` on port 80/443 | `sudo setcap cap_net_bind_service=+ep "$(readlink -f "$(command -v node)")"` |
@@ -139,22 +140,24 @@ Phones and browsers don't need it: they use `http://`. Only games need it:
 
 - **Windows** reads the CA from the Windows store — the setup checkbox or **Renew certificate**.
   To remove: `certmgr.msc` → Trusted Root Certification Authorities → LocalBox.
-- **Linux:** LocalBox changes nothing in the system or Steam; the certificate reaches the game only through the
-  launch line. Linux builds of the packs read it from `-cafile`, Windows builds under Proton from `SSL_CERT_FILE`.
-  `protocol=http` sends the room creation request over HTTP. `certs/localbox-ca-bundle.pem` is refreshed on
-  every server start.
+- **Linux:** your choice in setup. With the certificate trusted, the CA is added to the system store
+  (the administrator password once); without it nothing in the system changes. Either way the game
+  takes the certificate from the Steam launch line: Linux builds of the packs read it from `-cafile`,
+  Windows builds under Proton from `SSL_CERT_FILE`. `certs/localbox-ca-bundle.pem` is refreshed on
+  every server start. LocalBox never touches Steam's files.
 - **Trivia Murder Party 3** has its own certificate file in the game folder; the patch installs it.
 
 LocalBox does not change `hosts`, DNS or game files (except the TMP3 patch).
 
 ### Language and web client
 
-Change the language in **Settings → Server**. With the Russian interface phones get `client-ru` if present,
-otherwise `client`; missing images are looked up in both folders and, when enabled, downloaded from jackbox.ru.
-For fully offline play untick both download options in Settings or start with `--offline`.
+Choose the language in **Settings → Server**; open phones update immediately.
+The web client in `client/` provides Russian and English. Russian game resources
+share `client/`, with mods in `client/mods` and `client/the_box`.
+The `.localbox-ru.json` table maps mods to shared assets; identical files are stored only once.
+For offline play disable downloads in Settings or start with `--offline`.
 
-To repair an incomplete Russian client: `python3 tools/fetch-jackbox-ru.py` (downloads only what is missing;
-`--force` downloads again, `--dry-run` shows what would be downloaded).
+Update the client from a terminal: `python3 installer/client_download.py --update`.
 
 ### New games
 

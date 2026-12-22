@@ -36,6 +36,11 @@ EXCLUDED = {".git", "node_modules", "runtime", "client", "client-ru", "certs", "
 PRIVATE_FILES = {"config.json", "localbox-settings.json", "install-paths.json", "update-state.json", "setup-options.ini", "testing.md", "testing.en.md"}
 TRUST_HELPER = "launcher/setup/pki/windows-root-x64.exe"  # собранный помощник, его SHA-256 в windows-root.json
 OBSOLETE_FILES = (
+    "installer/client_ru.py", "tools/fetch-mods.py",
+    "tools/fetch-jackbox-ru.py",
+    "docs/controller.md", "docs/controller.en.md",
+    "server/lib/scenarios.js", "launcher/setup/scenarios.py", "client/scenario.css",
+    "server/controller/scenario.css",
     "launcher/setup/pack12.py", "tools/connect-pack12.py", "tools/connect-pack12.ps1",
     "tools/patch-pack12-tls.py", "tools/patch-pack12-tls.ps1",
     "docs/party-pack-12.md", "docs/party-pack-12.en.md", "launcher/requirements.txt",
@@ -181,7 +186,7 @@ def allowed_path(name):
     if path.name in PRIVATE_FILES:
         return False
     return name in ROOT_FILES or name == TRUST_HELPER or (path.parts[0] in ("launcher", "server", "installer", "tools", "docs")
-                                  and path.suffix in (".py", ".js", ".json", ".md", ".txt", ".ps1", ".sh", ".nsi", ".c"))
+                                  and path.suffix in (".py", ".js", ".json", ".md", ".txt", ".ps1", ".sh", ".nsi", ".c", ".html", ".css", ".cmd"))
 
 
 def validate_archive(archive_path, expected_version=None):

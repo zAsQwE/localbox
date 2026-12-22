@@ -32,16 +32,6 @@ def client_dir() -> Path:
     return plat.repo_root() / "client"
 
 
-def russian_client_dir() -> Path:
-    """Русская оболочка (jackbox.ru/jackbox.fun). Если есть — основной клиент, а англ. client/ —
-    фоллбэк для совпадающих путей. Приоритет: client-ru, затем client-fun."""
-    for name in ("client-ru", "client-fun"):
-        d = plat.repo_root() / name
-        if d.exists():
-            return d
-    return plat.repo_root() / "client-ru"  # по умолчанию (может не существовать)
-
-
 def find_node() -> str | None:
     """Ищет node: встроенный runtime/ рядом с проектом -> PATH -> nvm -> прочие места."""
     exe = "node.exe" if plat.is_windows() else "node"
@@ -182,12 +172,21 @@ class EngineProcess:
         env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
         # TTS: движок и голос из настроек + python для Silero-воркера (тот же, что у лаунчера).
         _s = settings.load()
+        # Older application updates kept a plain asset folder. Provision the
+        # separate repository on first server start after that migration.
+        if (plat.repo_root() / "installer/client_download.py").is_file() and not (client_dir() / ".git").exists():
+            from . import updates
+            try:
+                updates.client().install_client(plat.repo_root(), log=self.on_log)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.on_log(str(error))
+                return False
+        env["LOCALBOX_LANGUAGE"] = language()
+        env["LOCALBOX_LANGUAGE_FILE"] = str(settings._path().resolve())
+        env["LOCALBOX_CONTROLLER"] = "1"
         if _s.get("auto_start_full", False):
             env["LOCALBOX_AUTO_START_FULL"] = "1"
             self.on_log(tr('Автостарт включён: игра запустится, когда комната заполнится.'))
-        if not _s.get("download_missing", True):
-            env.pop("LOCALBOX_FETCH_ORIGIN", None)
-        env["LOCALBOX_DOWNLOAD_MISSING"] = "1" if _s.get("download_missing", True) else "0"
         env["LOCALBOX_DOWNLOAD_GAME_IMAGES"] = "1" if _s.get("download_game_images", True) else "0"
         env["LOCALBOX_TTS_ENGINE"] = _s.get("tts_engine", "auto")
         env["LOCALBOX_TTS_VOICE"] = _s.get("tts_voice", "eugene")
@@ -245,24 +244,9 @@ class EngineProcess:
         if self.no_web:
             env["LOCALBOX_NO_CLIENT"] = "1"
             self.on_log(tr('Режим -no-web: веб-клиент не раздаётся (только игровой сервер).'))
-        # Если есть русская оболочка — она основная, английский клиент с ассетами — фоллбэк.
-        if language() == "ru" and russian_client_dir().exists():
-            rc = russian_client_dir()
-            env["LOCALBOX_CLIENT_DIR"] = str(rc)
-            env["LOCALBOX_CLIENT_FALLBACK"] = str(client_dir())
-            # Докачка фирменных ассетов (задники/логотипы/«ячейки») с исходного сайта — по настройке.
-            # Выключено = полностью локально (движок не ходит на jackbox.ru).
-            if _s.get("download_missing", True):
-                origin = "https://jackbox.fun" if rc.name == "client-fun" else "https://jackbox.ru"
-                env["LOCALBOX_FETCH_ORIGIN"] = origin
-                self.on_log(tr('Клиент: русский ({0}) + фоллбэк client/ + докачка недостающего с {1}', rc.name, origin))
-            else:
-                env.pop("LOCALBOX_FETCH_ORIGIN", None)
-                self.on_log(tr('Клиент: русский ({0}) + фоллбэк client/ — без докачки текстур', rc.name))
-        else:
-            env["LOCALBOX_CLIENT_DIR"] = str(client_dir())
-            env.pop("LOCALBOX_CLIENT_FALLBACK", None)
-            env.pop("LOCALBOX_FETCH_ORIGIN", None)
+        env["LOCALBOX_CLIENT_DIR"] = str(client_dir())
+        env.pop("LOCALBOX_CLIENT_FALLBACK", None)
+        env.pop("LOCALBOX_FETCH_ORIGIN", None)
         if _s.get("download_game_images", True):
             self.on_log(tr('Изображения игр и emoji: докачка с CDN Jackbox в локальный кэш включена.'))
         else:

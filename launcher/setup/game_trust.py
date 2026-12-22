@@ -1,10 +1,11 @@
-"""Certificate trust for Jackbox, without touching Linux or Steam stores.
+"""Certificate trust for Jackbox, as chosen in setup.
 
-  * Linux: LocalBox writes a public bundle (system roots + the LocalBox CA) and shows
-    it in the Steam launch line (-cafile + SSL_CERT_FILE); the player adds it there. Neither the
-    system store nor Steam's files change.
-  * Windows: the Windows ROOT store (one Windows confirmation), the only place
-    Windows builds look, after consent in setup or the certificate button.
+  * Windows: optionally the Windows ROOT store, after consent in setup or the
+    certificate button. File mode instead supplies a process-local CA bundle.
+  * Linux: the user's choice in setup. With "make the certificate trusted" the
+    LocalBox CA goes into the system store (one administrator password); without
+    it nothing is installed. The Steam launch line supplies -cafile + SSL_CERT_FILE
+    for builds that support them. Steam's files never change.
   * Trivia Murder Party 3: its own certificate file, via the TMP3 patch.
 """
 from __future__ import annotations
@@ -45,20 +46,27 @@ def remove_legacy_env(log=print) -> bool:
 
 
 def system_needs_update(public_ca) -> bool:
-    """Windows only: does the Windows ROOT store lack the CA?"""
+    """Does the system store lack the CA? (Windows ROOT, the Linux certificate bundle.)"""
+    from . import cert_trust
     if plat.is_windows():
         from . import windows_roots
         return not windows_roots.command(public_ca, "verify")
-    return False  # Linux keeps its system store untouched; macOS: confirmed button only
+    if plat.is_linux():
+        return not cert_trust.linux_contains(public_ca)
+    return False  # macOS: confirmed button only
 
 
-def heal(*, log=print) -> bool:
-    """Re-apply the trust the user agreed to (Windows store only). Never raises."""
+def heal(*, log=print, confirmed=None) -> bool:
+    """Re-apply the trust the user agreed to (Windows ROOT and the Linux system store). Never raises."""
     from . import cert_trust, certs
+    from . import settings
+    if confirmed is None:
+        confirmed = settings.load().get("game_trust", False)
+    if not confirmed:
+        return True
     if plat.is_linux():
         remove_legacy_env(log)
-        return True
-    if not plat.is_windows():
+    if not plat.is_windows() and not plat.is_linux():
         return True
     try:
         public_ca = certs.localbox_ca_files(plat.certs_dir())[0].read_text(encoding="ascii")

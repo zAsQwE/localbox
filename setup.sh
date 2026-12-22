@@ -58,14 +58,13 @@ cheat_content=""
 tmp3_game=""
 cheat_configured=0
 dodo=0
-trust=1
-russian=0
+trust=0
 run_after=0
 noninteractive=0
 server_url=""
 usage() {
     printf '%s\n' 'setup.sh [--latest|--local] [--language ru|en] [--gui|--console] [--target DIR] [--runtime DIR] [--tts none|piper|silero|both|espeak]' \
-        '         [--voices ru_RU-denis-medium,ru_RU-irina-medium] [--game JACKBOX10_DIR] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--dodo] [--no-trust] [--ru] [--server-url IP|auto] [--run]' \
+        '         [--voices ru_RU-denis-medium,ru_RU-irina-medium] [--game JACKBOX10_DIR] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--dodo] [--trust|--no-trust] [--server-url IP|auto] [--run]' \
         "$(localbox_text 'Установка с параметрами --target или --tts не задаёт вопросов.' 'Options: --language ru|en. --target or --tts runs without questions.')"
 }
 while [ "$#" -gt 0 ]; do
@@ -90,7 +89,8 @@ while [ "$#" -gt 0 ]; do
             esac ;;
         --dodo) dodo=1 ;;
         --no-trust) trust=0 ;;
-        --ru) russian=1 ;;
+        --trust) trust=1 ;;
+        --ru) : ;; # compatibility with old setup scripts
         --run) run_after=1 ;;
         *) localbox_text 'Неизвестный аргумент: %s\n' 'Unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
@@ -106,9 +106,8 @@ if { [ "$noninteractive" = 0 ] || [ "$mode" = gui ]; } && [ "$mode" != console ]
     [ -z "$tts" ] || args+=(--tts "$tts")
     args+=(--voices "$voices")
     [ "$language_explicit" = 0 ] || args+=(--language "$LOCALBOX_LANGUAGE")
-    [ "$russian" = 0 ] || args+=(--ru)
     [ "$dodo" = 0 ] || args+=(--dodo)
-    [ "$trust" = 1 ] || args+=(--no-trust)
+    if [ "$trust" = 1 ]; then args+=(--trust); else args+=(--no-trust); fi
     [ "$run_after" = 0 ] || args+=(--run)
     exec python3 "$LOCALBOX_SOURCE/installer/wizard.py" "${args[@]}"
 fi
@@ -144,10 +143,8 @@ if [ "$noninteractive" = 0 ] && [ -t 0 ]; then
     cheat_configured=1
     read -r -p "$(localbox_text 'IP сервера (Enter — определять автоматически при каждом запуске): ' 'Server IP (Enter — detect automatically on every start): ')" server_url
     server_url="${server_url:-auto}"
-    if [ "$LOCALBOX_LANGUAGE" = ru ]; then
-        read -r -p 'Скачать русский веб-клиент? [y/N]: ' answer
-        case "$answer" in y|Y|д|Д) russian=1;; esac
-    fi
+    read -r -p "$(localbox_text 'Добавить CA LocalBox в систему? Без этого — CA-файл для игры [y/N]: ' 'Add the LocalBox CA to the system? Otherwise use a game-only CA file [y/N]: ')" answer
+    case "$answer" in y|Y|д|Д) trust=1;; *) trust=0;; esac
 fi
 bash "$LOCALBOX_SOURCE/installer/linux-deps.sh" --python
 args=(--target "$target" --tts "${tts:-piper}" --voices "$voices")
@@ -156,8 +153,8 @@ args+=(--language "$LOCALBOX_LANGUAGE")
 [ -z "$tmp3_game" ] || args+=(--tmp3-game "$tmp3_game")
 [ -z "$game" ] || args+=(--game "$game")
 [ "$cheat_configured" = 0 ] || args+=(--cheat-content "$cheat_content")
-[ "$russian" = 0 ] || args+=(--ru)
 [ "$dodo" = 0 ] || args+=(--dodo)
 [ -z "$server_url" ] || args+=(--server-url "$server_url")
+[ "$trust" = 0 ] || args+=(--trust)
 python3 "$LOCALBOX_SOURCE/installer/install.py" "${args[@]}"
 if [ "$run_after" = 1 ]; then exec bash "$target/start-server.sh"; fi

@@ -18,6 +18,10 @@ const handleBlobcast = require("./lib/blobcast-ws.js");
 const blobcastRouter = require("./lib/blobcast.js");
 const state = require("./lib/state.js");
 const tts = require("./lib/tts.js");
+
+// Метки времени в логе (диагностика: кто и когда рвёт соединение).
+const origLog = console.log;
+console.log = (...a) => origLog(new Date().toISOString().slice(11, 23), ...a);
 const ttsPrewarm = require("./lib/tts-prewarm.js");
 const render = require("./lib/render.js");
 const admin = require("./lib/admin.js");
@@ -76,13 +80,15 @@ app.use((req, res, next) => {
 // Большие тела нужны только рисункам и пользовательскому контенту.
 app.use(["/artifact", "/storage/content"], express.json({ limit: "10mb" }));
 app.use(express.json({ limit: "1mb" }));
+// Blobcast-игры шлют POST (напр. /accessToken) как URLVariables — form-urlencoded.
+app.use(express.urlencoded({ extended: false, limit: "1mb" }));
 
 // CORS: эхо-возврат origin только своим и локальным страницам (иначе локальная игра режется по CORS).
 app.use((req, res, next) => {
     // Логируем только значимое (API/комнаты/сокеты), а не каждую картинку/скрипт — иначе спам и лаги.
     const pth = req.path;
     if (process.env.LOCALBOX_DEBUG === "1" || req.method !== "GET" || /^\/(api|room|socket\.io|artifact|storage|accessToken|render|tts)/.test(pth))
-        console.log(req.method, req.originalUrl, req.body && Object.keys(req.body).length ? JSON.stringify(req.body).slice(0, 300) : "");
+        console.log(req.method, req.originalUrl, req.body && Object.keys(req.body).length ? JSON.stringify(req.body).slice(0, 300) : "", "· порт " + req.socket.localPort + " · Host: " + (req.headers.host || "нет"));
     const origin = req.headers.origin;
     if (origin && (ALLOW_PUBLIC || network.trustedOrigin(origin, req, EXTRA_ORIGINS))) {
         res.header("Access-Control-Allow-Origin", origin);
@@ -98,6 +104,7 @@ app.use((req, res, next) => {
 require("./lib/images.js").mount(app);
 require("./lib/image-cdn.js").mount(app);
 require("./lib/client-updates.js").mount(app);
+require("./lib/controller.js").mount(app, mgr);
 
 // POST /api/v2/rooms — создать комнату.
 function disabledGame(req, res, tag, id) {
@@ -288,7 +295,7 @@ function onUpgrade(request, socket, head) {
     }
     const [reqPath, qs] = request.url.split("?");
     const query = Object.fromEntries(new URLSearchParams(qs || ""));
-    console.log("[ws] апгрейд:", reqPath, qs ? "?" + qs : "");
+    console.log("[ws] апгрейд:", reqPath, qs ? "?" + qs : "", "· порт " + request.socket.localPort + " · Host: " + (request.headers.host || "нет"));
     // Админ-панель: /admin/ws?nick=...
     if (reqPath === "/admin/ws") {
         wss.handleUpgrade(request, socket, head, (client) => admin.handleWs(client, query));
@@ -377,7 +384,7 @@ servers.forEach((entry) => {
         if (now - (recentTlsErrors.get(key) || 0) < 10000) return;
         recentTlsErrors.set(key, now);
         if (/unknown ca/i.test(message)) {
-            console.error(`[tls] клиент ${ip || "?"} не доверяет сертификату сервера (порт ${port}). Если это браузер или телефон — откройте http://${serverUrl} (без https), сертификат там не нужен. Если это игра: на Windows один раз нажмите «Обновить сертификат» в LocalBox; на Linux скопируйте в Steam полную строку запуска из лаунчера (с -cafile и SSL_CERT_FILE).`);
+            console.error(`[tls] клиент ${ip || "?"} не доверяет сертификату сервера (порт ${port}). Если это браузер или телефон — откройте http://${serverUrl} (без https), сертификат там не нужен. Для игры скопируйте полные параметры запуска из лаунчера: они учитывают выбранный режим сертификата. Сборкам без поддержки CA-файла требуется системное доверие.`);
         } else {
             console.error("[tls] обрыв на TLS (порт " + port + ", от " + ip + "): " + message);
         }

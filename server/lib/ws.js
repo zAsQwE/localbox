@@ -83,6 +83,7 @@ module.exports = function handleConnection(client, code, query) {
 
     const role = query.role;
     if (["host", "player", "moderator", "audience"].indexOf(role) === -1) return reject(2014);
+    if (role !== "host" && !mgr.hostConnected(room)) return reject(2013);
 
     const returning = query.id && room.players[query.id];
     const resumed = returning && returning.role === role && query.secret === returning.userId;
@@ -187,6 +188,7 @@ function dispatch(client, msg) {
             break;
         case "client/send": {
             if (p.to == null) return client.sendError(msg.seq, 2004);
+            if (p.body?.action === "localbox:set-minigames") return client.sendError(msg.seq, 2023);
             // ctxUserId = userId ОТПРАВИТЕЛЯ — чтобы для Blobcast-хоста CustomerMessage нёс,
             // КТО прислал (иначе голос/ответ игрока не привязывается к нему).
             if (room.muted.has(client.profileId)) return client.sendOk(msg.seq);

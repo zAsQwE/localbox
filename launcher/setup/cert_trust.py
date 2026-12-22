@@ -131,7 +131,7 @@ def prepare(host):
         return Plan(host, local_ca, local_fingerprint, False, True)
 
 
-def _linux_contains(public_ca):
+def linux_contains(public_ca):
     expected = ssl.PEM_cert_to_DER_cert(public_ca)
     paths = [ssl.get_default_verify_paths().openssl_cafile,
              "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem",
@@ -241,9 +241,9 @@ def install_local_ca(*, confirmed=False, log=print, public_ca=None):
             _run(["/usr/bin/security", "add-trusted-cert", "-r", "trustRoot", "-k",
                   str(Path.home() / "Library/Keychains/login.keychain-db"), str(public_file)])
         elif plat.is_linux():
-            if not _linux_contains(data):
+            if not linux_contains(data):
                 _install_linux(public_file, fingerprint)
-            if not _linux_contains(data):
+            if not linux_contains(data):
                 raise ValueError(tr('Системное хранилище Linux не подтвердило CA после импорта.'))
         else:
             raise ValueError(tr('Автоматическое добавление доверия на этой ОС не поддерживается.'))

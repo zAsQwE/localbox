@@ -1,6 +1,7 @@
 """Validated connection options copied by the launcher."""
 
 import re
+from pathlib import Path
 
 from .i18n import tr
 
@@ -33,39 +34,59 @@ def launch_options(host):
     return "-jbg.config serverUrl=" + server_address(host)
 
 
-def steam_launch_options(host):
+def steam_launch_options(host, *, system_trust=None, root=None):
     """The one Steam line the launcher shows.
 
-    Windows: only serverUrl. Linux: one line for every build (see linux_launch_options), shown
+    Windows: system trust or a process-local CA wrapper. Linux: one line (see linux_launch_options), shown
     from the first launcher start: the game CA file path never changes, so a line copied before
     the server first runs keeps working once the server writes that file.
     """
-    cafile = game_cafile()
-    return linux_launch_options(host, cafile) if cafile else launch_options(host)
+    from . import platform as plat
+    if plat.is_windows():
+        from . import certs, settings
+        if system_trust is None:
+            system_trust = settings.load().get("game_trust", False)
+        if system_trust:
+            return launch_options(host)
+        location = Path(root) if root is not None else plat.repo_root()
+        return windows_launch_options(host, location / "certs/localbox-ca-bundle.pem",
+                                      location / "launcher/setup/start-game-with-ca.cmd")
+    cafile = Path(root) / "certs/localbox-ca-bundle.pem" if root is not None and plat.is_linux() else game_cafile()
+    if not cafile:
+        return launch_options(host)
+    try:
+        return linux_launch_options(host, cafile)
+    except ValueError:
+        return launch_options(host)
 
 
 def _quoted(value):
     return '"' + value + '"' if " " in value else value
 
 
-def linux_launch_options(host, cafile):
-    """One Steam line for native Linux builds and Windows builds under Proton alike.
+def windows_launch_options(host, cafile, wrapper):
+    """Set the public CA for this game's process using a local CMD wrapper."""
+    host = server_address(host)
+    cafile, wrapper = str(cafile), str(wrapper)
+    for path in (cafile, wrapper):
+        if not path or any(c in path for c in '\"\n\r%!?&|<>^'):
+            raise ValueError(tr('Недопустимый путь к файлу сертификатов игры.'))
+    return (f'cmd.exe /D /S /C ""{wrapper}" %command% -jbg.config serverUrl={host}'
+            f' -cafile "{cafile}""')
 
-    Native builds (Launcher.sh, packs 2–8) run in the Steam Linux Runtime container with its own
-    CA bundle: -cafile gives their HTTPS and WebSocket clients the game-only CA file.
-    Windows builds under Proton (pack 1, Jackbox 12, Naughty Pack, Russian repacks) have no
-    -cafile (they log "Unknown option" and go on) and check TLS against Windows ROOT:
-    protocol=http keeps their REST calls off TLS, and SSL_CERT_FILE (Z: is the Linux root as
-    Proton sees it) points their WebSocket library at the same file; native builds work with
-    both as well (checked on pack 2 in the Steam container and pack 1 under Proton).
-    Launcher.sh passes "$@" unquoted, so a folder with spaces breaks -cafile for native builds.
-    Nothing in Steam's folders or the system store changes.
+
+def linux_launch_options(host, cafile):
+    """Supply the public CA to native Linux and Proton builds without disabling TLS.
+
+    -cafile and SSL_CERT_FILE are library/build dependent; system-store-only TLS
+    implementations still require separately configured trust. Z: is the Linux
+    root as seen by Proton. No Steam files or global environment are changed.
     """
     path = str(cafile)
     if any(c in path for c in '"\\\n\r$`'):
         raise ValueError(tr('Недопустимый путь к файлу сертификатов игры.'))
     return ("SSL_CERT_FILE=" + _quoted("Z:" + path) + " %command% -jbg.config serverUrl="
-            + server_address(host) + " protocol=http -cafile " + _quoted(path))
+            + server_address(host) + " -cafile " + _quoted(path))
 
 
 def game_cafile():
@@ -81,8 +102,8 @@ def game_cafile():
 
 
 def prepare_game_cafile():
-    """Write the Linux game CA file at launcher start when the LocalBox CA already exists."""
+    """Write the game CA bundle at launcher start when the LocalBox CA exists."""
     from . import certs, platform as plat
-    if not plat.is_linux() or not certs.localbox_ca_files(plat.certs_dir())[0].is_file():
+    if (not plat.is_linux() and not plat.is_windows()) or not certs.localbox_ca_files(plat.certs_dir())[0].is_file():
         return None
     return certs.prepare_game_ca_bundle(log=lambda *_: None)

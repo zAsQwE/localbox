@@ -1,0 +1,53 @@
+# Linux test build of the LocalBox for Switch server core (the Switch build uses the Makefile).
+cmake_minimum_required(VERSION 3.16)
+project(localbox_switch_core CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+find_package(Threads REQUIRED)
+# The same mbedtls as devkitPro's Switch build (2.28.x), from its verified release archive:
+#   switch/test/fetch-deps.sh
+set(MBEDTLS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/mbedtls-2.28.10" CACHE PATH "mbedtls 2.28 sources")
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)   # mbedtls 2.28 declares an old minimum
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${MBEDTLS_DIR} mbedtls EXCLUDE_FROM_ALL)
+add_executable(localbox-switch-test
+  linux/main.cpp core/net.cpp core/http.cpp core/engine.cpp core/static_client.cpp core/client_rewrite.cpp core/server.cpp core/tls.cpp)
+target_compile_options(localbox-switch-test PRIVATE -Wall -Wextra -Wno-maybe-uninitialized)
+target_include_directories(localbox-switch-test PRIVATE ${MBEDTLS_DIR}/include)
+target_link_libraries(localbox-switch-test PRIVATE Threads::Threads mbedtls mbedx509 mbedcrypto)
+enable_testing()
+add_executable(localbox-switch-settings-test test/settings.test.cpp shared/settings.cpp)
+target_include_directories(localbox-switch-settings-test PRIVATE shared core)
+target_compile_options(localbox-switch-settings-test PRIVATE -Wall -Wextra)
+add_test(NAME settings-routing-tesla COMMAND localbox-switch-settings-test)
+
+find_package(ZLIB REQUIRED)
+add_library(localbox-game-patch STATIC shared/game_patch.cpp shared/swf_patch.cpp shared/settings.cpp)
+target_include_directories(localbox-game-patch PUBLIC shared core)
+target_link_libraries(localbox-game-patch PUBLIC ZLIB::ZLIB)
+add_executable(localbox-patch-romfs tools/patch-romfs.cpp)
+target_link_libraries(localbox-patch-romfs PRIVATE localbox-game-patch)
+add_executable(localbox-game-patch-test test/game-patch.test.cpp)
+target_link_libraries(localbox-game-patch-test PRIVATE localbox-game-patch)
+add_test(NAME game-patch COMMAND localbox-game-patch-test)
+
+add_executable(localbox-client-stream-test test/client-stream.test.cpp core/static_client.cpp core/client_rewrite.cpp core/http.cpp)
+target_include_directories(localbox-client-stream-test PRIVATE core)
+target_link_libraries(localbox-client-stream-test PRIVATE localbox-game-patch)
+target_compile_options(localbox-client-stream-test PRIVATE -Wall -Wextra)
+add_test(NAME client-stream-bounded-memory COMMAND localbox-client-stream-test)
+add_executable(localbox-modules-test test/modules.test.cpp app/source/modules.cpp app/source/connection.cpp shared/settings.cpp)
+target_include_directories(localbox-modules-test PRIVATE test/switch-stub app/source shared core)
+target_compile_options(localbox-modules-test PRIVATE -Wall -Wextra)
+add_test(NAME module-lifecycle COMMAND localbox-modules-test)
+
+add_executable(localbox-server-lifecycle-test test/server-lifecycle.test.cpp
+  core/net.cpp core/http.cpp core/engine.cpp core/static_client.cpp core/client_rewrite.cpp core/server.cpp core/tls.cpp)
+target_include_directories(localbox-server-lifecycle-test PRIVATE core ${MBEDTLS_DIR}/include)
+target_link_libraries(localbox-server-lifecycle-test PRIVATE Threads::Threads mbedtls mbedx509 mbedcrypto)
+add_test(NAME server-pause-resume COMMAND localbox-server-lifecycle-test)

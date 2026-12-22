@@ -3,24 +3,38 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
-const { layoutPaths } = require("./client-paths.js");
+const { layoutPaths, registryFiles, translationManifest } = require("./client-paths.js");
 
 // Read the downloaded build's literal {file, css, base} registry. Game directory
 // names and entry-point hashes must come from the client, never guessed IDs.
 const registries = new Map();
 const availability = require("./game-availability.js");
 function literal(source, name) {
-    return source.match(new RegExp('(?:^|[,\\s{])["\']?' + name + '["\']?\\s*:\\s*(["\'])([^"\']+)\\1'))?.[2];
+    const raw = source.match(new RegExp(String.raw`(?:^|[,\s{])["']?${name}["']?\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')`))?.[1];
+    if (!raw) return undefined;
+    if (raw[0] === '"') {
+        try { return JSON.parse(raw); } catch { /* Older JS literals can contain escaped apostrophes. */ }
+    }
+    return raw.slice(1, -1).replace(/\\(["'\\])/g, "$1");
 }
-function registry(directory) {
+function registry(directory, language = "en") {
     const empty = { bundles: new Map(), games: new Map() };
+    const manifest = translationManifest(directory);
+    if (language === "ru" && Array.isArray(manifest.catalog?.games)) {
+        for (const game of manifest.catalog.games) {
+            if (!game || typeof game.tag !== "string" || typeof game.name !== "string" || typeof game.directory !== "string") continue;
+            empty.games.set(game.tag, game);
+        }
+        return empty;
+    }
     let files, stamp;
     try {
         if (!fs.statSync(path.join(directory, "index.html")).isFile()) return empty;
-        files = fs.readdirSync(directory).filter(name => /\.(?:m?js)$/.test(name));
-        stamp = files.map(name => { const stat = fs.statSync(path.join(directory, name)); return name + ":" + stat.size + ":" + stat.mtimeMs; }).join("|");
+        files = registryFiles(directory, language);
+        stamp = (translationManifest(directory).fileStamp || "") + "|" + files.map(name => { const stat = fs.statSync(path.join(directory, name)); return name + ":" + stat.size + ":" + stat.mtimeMs; }).join("|");
     } catch { return empty; }
-    if (registries.get(directory)?.stamp === stamp) return registries.get(directory).data;
+    const key = directory + ":" + language;
+    if (registries.get(key)?.stamp === stamp) return registries.get(key).data;
     const data = empty;
     for (const file of files) {
         let source;
@@ -42,7 +56,7 @@ function registry(directory) {
             data.games.set(tag, game);
         }
     }
-    registries.set(directory, { stamp, data });
+    registries.set(key, { stamp, data });
     return data;
 }
 function validBundle(directory, bundle) {
@@ -138,3 +152,5 @@ module.exports = updates;
 module.exports.ClientUpdates = ClientUpdates;
 module.exports.supports = supports;
 module.exports.controllerCatalog = controllerCatalog;
+module.exports.registry = registry;
+module.exports.literal = literal;

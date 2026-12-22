@@ -11,7 +11,6 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
-from client_ru import install_client as install_russian_client, release_info as russian_release_info
 from client_download import install_client as install_web_client
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -40,7 +39,7 @@ def payload_files(source=SOURCE):
             if path.name in ("config.json", "localbox-settings.json", "install-paths.json", "setup-options.ini"):
                 continue
             trusted_helper = relative.as_posix() == "launcher/setup/pki/windows-root-x64.exe"
-            if path.is_file() and not path.is_symlink() and (trusted_helper or path.suffix in (".py", ".js", ".json", ".md", ".txt", ".ps1", ".sh", ".nsi", ".c")):
+            if path.is_file() and not path.is_symlink() and (trusted_helper or path.suffix in (".py", ".js", ".json", ".md", ".txt", ".ps1", ".sh", ".nsi", ".c", ".html", ".css", ".cmd")):
                 yield relative
 
 
@@ -167,6 +166,21 @@ def tts_install(target, runtime_dir, tts, voices, python=sys.executable, log=pri
             "tts_voice": voices[0] if tts in ("piper", "both") else "eugene", "tts_python": str(py)}
 
 
+def steam_line(options, log=print, *, root=None):
+    """Hand over the Steam launch options, as the launcher's main screen shows them.
+
+    Games that were not given the certificate in setup (and the others just as well) take it
+    from this line, so an installation ends with it.
+    """
+    from setup import game_tls, platform as plat
+    try:
+        address = plat.local_ip() if options.get("server_url_auto", True) else options.get("server_url") or plat.local_ip()
+        log(tr('В игре Steam: параметры запуска  ') + game_tls.steam_launch_options(
+            address, system_trust=options.get("game_trust", False), root=root))
+    except ValueError:
+        pass  # No usable address yet: the launcher shows the line once the network is up.
+
+
 def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=False,
             russian=False, source=SOURCE, system_deps=True, log=print, cheat_content=None, tmp3_game=None, language=None,
             trust=False, server_url=None):
@@ -175,7 +189,6 @@ def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=
         from setup.game_tls import server_address
         server_url = server_address(server_url)
     selected_language = i18n.set_language(language or i18n.language())
-    russian = bool(russian and selected_language == "ru")
     target = Path(target).expanduser().resolve()
     runtime_dir = Path(runtime_dir).expanduser().resolve() if runtime_dir else target / "runtime"
     voices = list(voices if voices is not None else [PIPER_VOICES[0]])
@@ -197,7 +210,6 @@ def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=
             raise ValueError(tr('Закройте Trivia Murder Party 3 перед установкой патча.'))
         if not inspect(tmp3_game)["supported"]:
             raise ValueError(tr('Эта сборка Trivia Murder Party 3 пока не поддерживается патчем.'))
-    russian_release = russian_release_info() if russian else None
     deploy(source, target, log)
     runtime_dir.mkdir(parents=True, exist_ok=True)
     manifest = read_json(target / "launcher" / "install-paths.json")
@@ -231,14 +243,14 @@ def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=
     npm_command = npm_invocation(manifest.get('node'), npm, manifest.get('npm_cli'))
     run([*npm_command, command, "--omit=dev"], log, cwd=str(target / "server"), env=env)
     install_web_client(target, runtime_dir, source=source, log=log)
-    if russian:
-        install_russian_client(target, russian_release, log=log)
     if game:
         import_dodo(game, target, log)
     options = read_json(target / "launcher" / "localbox-settings.json")
     options["language"] = selected_language
     options.update(tts_install(target, runtime_dir, tts, voices, log=log))
     options.update(dodo_render=bool(dodo))
+    # Save both choices: opting out revokes any earlier auto-import consent.
+    options["game_trust"] = bool(trust and (os.name == "nt" or sys.platform.startswith("linux")))
     if cheat_content is not None:
         options["cheat_content_dir"] = cheat_content
     if game:
@@ -250,10 +262,15 @@ def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=
             options["server_url"] = server_url
         log(tr('Адрес сервера: {0}', tr('определяется автоматически при каждом запуске') if automatic else server_url))
     write_json(target / "launcher" / "localbox-settings.json", options)
-    if trust and os.name == "nt":  # Linux: nothing is installed, the Steam line carries -cafile
-        # The user agreed in setup: one elevation prompt (Linux) or one Windows dialog.
+    certificate_args = [sys.executable, str(target / "tools" / "trust-games.py")]
+    if options["game_trust"]:
         log(tr('Делаю сертификат LocalBox доверенным для игр Jackbox…'))
-        run([sys.executable, str(target / "tools" / "trust-games.py")], log, cwd=str(target), env=env)
+    else:
+        certificate_args.append("--file-only")
+        log(tr('Сертификат будет передаваться только игре. Системное хранилище не изменяется.'))
+    certificate_address = "auto" if options.get("server_url_auto", True) else options.get("server_url") or "auto"
+    certificate_args += ["--server-url", certificate_address]
+    run(certificate_args, log, cwd=str(target), env=env)
     if tmp3_game:
         log(tr('Устанавливаю патч Trivia Murder Party 3…'))
         run([sys.executable, str(target / "tools" / "patch-tmp3.py"), "--game", tmp3_game],
@@ -265,6 +282,7 @@ def install(target, runtime_dir=None, tts="piper", voices=None, game=None, dodo=
         executable = str(target / "start-server.sh").replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%")
         (applications / "localbox.desktop").write_text(
             f'[Desktop Entry]\nType=Application\nName=LocalBox\nExec="{executable}"\nTerminal=true\nCategories=Game;\n', encoding="utf-8")
+    steam_line(options, log, root=target)
     log(tr('Готово. Запуск: {0}', target / ('start-server.bat' if os.name == 'nt' else 'start-server.sh')))
     return target
 
@@ -280,8 +298,11 @@ def main():
     parser.add_argument("--tmp3-game", help=tr('Папка TMP3; патч применяется только при указании этого параметра'))
     parser.add_argument("--cheat-content", help=tr('Папка со всеми играми Jackbox; пустое значение — поиск в Steam'))
     parser.add_argument("--dodo", action="store_true")
-    parser.add_argument("--trust", action="store_true", help=tr('Сделать сертификат LocalBox доверенным для игр Jackbox'))
-    parser.add_argument("--ru", action="store_true")
+    trust_group = parser.add_mutually_exclusive_group()
+    trust_group.add_argument("--trust", dest="trust", action="store_true", help=tr('Добавить CA в системное хранилище'))
+    trust_group.add_argument("--no-trust", dest="trust", action="store_false")
+    parser.set_defaults(trust=False)
+    parser.add_argument("--ru", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--server-url", help=tr('IP или имя сервера; auto — определять IP компьютера при каждом запуске'))
     parser.add_argument("--skip-system-deps", action="store_true")
     args = parser.parse_args()

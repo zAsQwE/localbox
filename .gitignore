@@ -41,7 +41,7 @@ server/tts/piper/
 
 # Большие веб-клиенты (ассеты Jackbox) — скачиваются отдельно из источников, см. README.
 # НЕ коммитим: слишком велики и не наши.
-client/
+/client/
 client-ru/
 client-fun/
 runtime/
@@ -91,3 +91,9 @@ LocalBox-android-*.apk
 /installer/setup-options.ini
 /.localbox-update.lock
 /.localbox-update-*/
+
+# Локальная C++-версия и её workflow — не публикуются
+/localboxcpp/
+/.github/workflows/localboxcpp.yml
+
+/.localbox-client-*/

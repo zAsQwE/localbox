@@ -9,7 +9,8 @@ import java.util.concurrent.CancellationException
 class ClientDownloadTest {
     @Test fun verifiesDownloadSizeAndShaBeforeAcceptingArchive() {
         val bytes="client fixture".toByteArray()
-        val plan=ClientDownload.Plan("https://github.com/example/client.zip","test",bytes.size.toLong(),ApkPatch.sha256(bytes))
+        val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val plan=ClientDownload.Plan("https://github.com/example/client.zip","test",bytes.size.toLong(),digest)
         val output=ByteArrayOutputStream()
         assertEquals(bytes.size.toLong(),ClientDownload.copy(ByteArrayInputStream(bytes),output,plan))
         assertArrayEquals(bytes,output.toByteArray())

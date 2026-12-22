@@ -9,6 +9,17 @@ const translate = require("./translate.js");
 const textmap = require("./textmap.js");
 const ttsPrewarm = require("./tts-prewarm.js");
 const images = require("./images.js");
+const presenceEvents = new (require("node:events").EventEmitter)();
+presenceEvents.setMaxListeners(0);
+function emitPresence(room) { presenceEvents.emit("room:" + room.code); }
+function hostConnected(room) {
+    return !!room && !room.closed && room.host?.connected === true && room.host.client?.readyState === 1;
+}
+
+// Сколько комната ждёт возврата хоста после падения его сокета, прежде чем закрыться.
+// Игры на socket.io 0.9 (Blobcast) при переподключении закрывают старый сокет и открывают
+// новый — без этого окна комната погибала в момент переподключения хоста.
+const HOST_GRACE_MS = 30000;
 
 // Хук админ-панели (устанавливается из server.js: mgr.setAdminHook). Событие: {t:"entity"|"drop"|"players", ...}.
 let adminHook = null;
@@ -64,6 +75,7 @@ class Room {
         this._audiencePush = Object.create(null);
         this.blobcast = false;     // true, если хост — старая игра (Blobcast): игрокам нужен bc:customer
         this.muted = new Set();    // profileId заглушённых игроков (админ-мьют) — их правки игнорируются
+        this._hostGrace = null;    // таймер ожидания возврата хоста после падения его сокета
     }
 
     nextPc() { return this.pc++; }
@@ -298,6 +310,7 @@ class Room {
 
         if (role === "host") {
             if (!this.host) this.host = {};
+            if (this._hostGrace) { clearTimeout(this._hostGrace); this._hostGrace = null; }
             profileId = this.host.profileId != null ? this.host.profileId : this.newProfileId();
             self = this.host;
             Object.assign(self, { profileId, userId, name: "", role: "host", client, connected: true, everConnected: true });
@@ -371,11 +384,32 @@ class Room {
             this.sendToHost({ opcode: "client/connected", result: { id: profileId, userId, name, role, reconnect, profile } });
         }
         emitAdmin(this.code, { t: "players" });   // обновить ростер в админ-панели
+        if (role === "host") emitPresence(this);
         return true;
     }
 
     disconnect(client) {
         if (this.host && this.host.client === client) {
+            this.host.connected = false;
+            emitPresence(this);
+            // Blobcast (socket.io 0.9): игра при переподключении закрывает старый сокет и
+            // открывает новый — даём хосту окно на возврат, прежде чем закрывать комнату.
+            // Ecast-игры переподключаются через secret-токен с живым сокетом, им окно не нужно.
+            if (this.blobcast) {
+                this.host.client = null;
+                this.host.connected = false;
+                if (!this._hostGrace) {
+                    this._hostGrace = setTimeout(() => {
+                        this._hostGrace = null;
+                        if (!this.closed) {
+                            this.close();
+                            console.log("[room] закрыта (хост не вернулся):", this.code);
+                        }
+                    }, HOST_GRACE_MS);
+                }
+                emitAdmin(this.code, { t: "players" });
+                return;
+            }
             this.close();
             console.log("[room] закрыта (хост вышел):", this.code);
             return;
@@ -403,9 +437,11 @@ class Room {
     close() {
         if (this.closed) return;
         this.closed = true;
+        if (this._hostGrace) { clearTimeout(this._hostGrace); this._hostGrace = null; }
         images.closeRoom(this);
         ttsPrewarm.close(this);
         if (rooms[this.code] === this) delete rooms[this.code];
+        emitPresence(this);
         this.sendToAll({ opcode: "room/exit", result: { cause: 5 } });
         const profiles = [...Object.values(this.players), ...(this.host ? [this.host] : [])];
         const clients = [...profiles.map((p) => p.client), ...Object.values(this.audienceClients)];
@@ -425,8 +461,14 @@ module.exports = {
     Room,
     rooms,
     get: (code) => rooms[code],
-    add: (room) => { if (rooms[room.code] && rooms[room.code] !== room) rooms[room.code].close(); rooms[room.code] = room; return room; },
+    add: (room) => { if (rooms[room.code] && rooms[room.code] !== room) rooms[room.code].close(); rooms[room.code] = room; emitPresence(room); return room; },
     remove: (code) => { if (rooms[code]) rooms[code].close(); },
     list: () => Object.values(rooms),
     setAdminHook: (fn) => { adminHook = fn; },
+    hostConnected,
+    onPresence: (code, listener) => {
+        const key = "room:" + code;
+        presenceEvents.on(key, listener);
+        return () => presenceEvents.off(key, listener);
+    },
 };

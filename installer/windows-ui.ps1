@@ -157,14 +157,16 @@ public static class LocalBoxWindowTheme {
           <CheckBox x:Name="Dmitri" Content="Дмитрий" Tag="ru_RU-dmitri-medium"/><CheckBox x:Name="Irina" Content="Ирина" Tag="ru_RU-irina-medium"/><CheckBox x:Name="Ruslan" Content="Руслан" Tag="ru_RU-ruslan-medium"/>
         </UniformGrid>
         <TextBlock x:Name="TtsHint" Text="Скачаются только отмеченные голоса." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-        <CheckBox x:Name="Russian" Content="Скачать русский веб-клиент" Margin="0,12,0,4"/>
+        <TextBlock Text="Сертификат LocalBox" FontWeight="SemiBold" Margin="0,12,0,4"/>
+        <RadioButton x:Name="GameOnly" GroupName="CertificateMode" Content="Только для игры (CA-файл)" IsChecked="True" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
+        <RadioButton x:Name="Trust" GroupName="CertificateMode" Content="Добавить CA в системное хранилище" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
+        <TextBlock Text="Без системной установки: скопируйте параметры запуска из лаунчера. Поддержка CA-файла зависит от сборки игры." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
       </StackPanel>
       <StackPanel Grid.Column="2">
         <CheckBox x:Name="Tmp3" Content="Патч Смертельной вечеринки 3" Margin="0,0,0,4"/>
         <TextBlock Text="Папка Trivia Murder Party 3" Margin="0,4,0,4"/>
         <DockPanel><Button x:Name="Tmp3Browse" Content="…" DockPanel.Dock="Right" Margin="8,0,0,0" IsEnabled="False"/><TextBox x:Name="Tmp3Path" IsEnabled="False"/></DockPanel>
         <TextBlock Text="Закрой игру. Оригинал сохранится для отката." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-        <CheckBox x:Name="Trust" Content="Сделать сертификат доверенным для игр Jackbox (рекомендуется)" IsChecked="True" Margin="0,12,0,4"/>
         <CheckBox x:Name="Dodo" Content="Поддержка Додо Ре Ми" Margin="0,12,0,4"/>
         <TextBlock Text="Jackbox Party Pack 10 — необязательно" Margin="0,4,0,4"/>
         <DockPanel><Button x:Name="GameBrowse" Content="…" DockPanel.Dock="Right" Margin="8,0,0,0" IsEnabled="False"/><TextBox x:Name="GamePath" IsEnabled="False"/></DockPanel>
@@ -209,7 +211,7 @@ function Fit-SetupScreen {
     }
 }
 $ui = @{}
-foreach ($name in @('Language','Settings','AppPath','AppBrowse','RuntimePath','RuntimeBrowse','Tts','Voices','TtsHint','Dodo','GamePath','GameBrowse','Tmp3','Tmp3Path','Tmp3Browse','Cheat','CheatPath','CheatBrowse','Russian','Trust','Details','Log','Progress','Download','Status')) { $ui[$name] = $window.FindName($name) }
+foreach ($name in @('Language','Settings','AppPath','AppBrowse','RuntimePath','RuntimeBrowse','Tts','Voices','TtsHint','Dodo','GamePath','GameBrowse','Tmp3','Tmp3Path','Tmp3Browse','Cheat','CheatPath','CheatBrowse','Trust','GameOnly','Details','Log','Progress','Download','Status')) { $ui[$name] = $window.FindName($name) }
 $logWindow = New-Object Windows.Window
 $logWindow.Title = (T 'LocalBox — журнал установки')
 $logWindow.Width = [Math]::Min(760, $area.Width - 24)
@@ -322,10 +324,6 @@ function Apply-SetupLanguage {
     Set-LocalBoxLanguage ([string]$ui.Language.SelectedItem.Tag)
     foreach ($entry in $script:localizedControls) { $entry.Control.($entry.Property) = T $entry.Message }
     $logWindow.Title = T 'LocalBox — журнал установки'
-    if ($env:LOCALBOX_LANGUAGE -eq 'en') {
-        $ui.Russian.IsChecked = $false
-        $ui.Russian.Visibility = 'Collapsed'
-    } else { $ui.Russian.Visibility = 'Visible' }
     Update-Options
 }
 
@@ -381,7 +379,7 @@ function Start-Download {
         $window.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Render)
         New-Item -ItemType Directory -Force -Path $work | Out-Null
         $options = Join-Path $work 'options.ini'
-        $lines = @('[setup]', "language=$env:LOCALBOX_LANGUAGE", "runtime=$runtime", "tts=$tts", ('voices=' + ($voices -join ',')), "game=$game", "tmp3_game=$tmp3", "cheat_content=$cheat", ('dodo=' + [int][bool]$ui.Dodo.IsChecked), ('russian=' + [int][bool]$ui.Russian.IsChecked), ('trust=' + [int][bool]$ui.Trust.IsChecked))
+        $lines = @('[setup]', "language=$env:LOCALBOX_LANGUAGE", "runtime=$runtime", "tts=$tts", ('voices=' + ($voices -join ',')), "game=$game", "tmp3_game=$tmp3", "cheat_content=$cheat", ('dodo=' + [int][bool]$ui.Dodo.IsChecked), ('trust=' + [int][bool]$ui.Trust.IsChecked))
         [IO.File]::WriteAllLines($options, $lines, [Text.Encoding]::Unicode)
         $script:stdout = Join-Path $work 'stdout.log'
         $script:stderr = Join-Path $work 'stderr.log'

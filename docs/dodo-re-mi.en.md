@@ -18,6 +18,10 @@ On Windows use an [ffmpeg build](https://github.com/GyanD/codexffmpeg/releases/l
 
 Choose your installed Jackbox 10 folder during setup, or use **Settings → Dodo Re Mi → Import music**.
 Music and available OGG samples are copied into LocalBox without changing game files.
+Use **Import instruments** to copy samples separately, even without any songs. Select the
+Jackbox 10 folder, `games/NopusOpus/instruments`, or an individual instrument folder.
+Folders containing only `config.json` and name translations are supported: the importer reads sample names and downloads missing OGG files, including flubs, from the Jackbox CDN. Existing samples are reused. The first download needs Internet access; interrupted imports can be resumed by clicking Import instruments again. Game files are preserved. **Open instruments folder** opens
+the destination in LocalBox. Click **Save** after importing.
 You can enable rendering first and import music later.
 
 ```text
@@ -32,7 +36,7 @@ server/render/
 Missing instrument samples download from `cdn.jackboxgames.com` and are cached for subsequent renders.
 Backing tracks must come from your installed game: `games/NopusOpus/songs/<slug>/backing*.ogg`.
 Without a backing track, rendering still produces instruments and flubs, without the song's backing music.
-Instrument downloads need Internet on first use; previously cached assets can be used offline.
+Samples imported from the game or previously cached can be used offline; missing samples need Internet on first use.
 
 ## Volume
 

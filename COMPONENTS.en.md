@@ -2,13 +2,15 @@
 
 # Components and Sources
 
+Internet is only needed during installation — after that everything works offline.
+
 ## Web clients (the player phone site)
 
 | Component | What it is | License | Source |
 | --- | --- | --- | --- |
-| `client/` — English | A snapshot of the jackbox.tv site | Jackbox Games rights | [DdejjCAT/jackbox.tv](https://github.com/DdejjCAT/jackbox.tv) |
-| `client-ru/` — Russian | The jackbox.ru translation | Jackbox Games rights; translation by the community (jackbox.ru / What If?) | [jackbox.ru](https://jackbox.ru), the `client-ru.zip` archive — in a [Release](https://github.com/zAsQwE/localbox/releases) |
-| Images and reactions | Fetched from the official CDN and cached | Jackbox Games rights | `cdn.jackboxgames.com`, `jackbox.ru` |
+| `client/` — controller and English resources | LocalBox interface and jackbox.tv game modules | LocalBox source: Unlicense; game assets: Jackbox Games rights | [zAsQwE/localbox-controller](https://github.com/zAsQwE/localbox-controller) |
+| `client/mods`, `client/the_box` | Community mods and The Box | Jackbox Games rights; translation by the community (jackbox.ru / What If?) | [zAsQwE/localbox-controller](https://github.com/zAsQwE/localbox-controller) |
+| Images and reactions | Fetched from the official CDN and cached | Jackbox Games rights | `cdn.jackboxgames.com` |
 
 ## Server
 

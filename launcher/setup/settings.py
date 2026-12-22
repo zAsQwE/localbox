@@ -3,9 +3,8 @@
 #
 """Простое хранилище настроек в launcher/localbox-settings.json.
 
-download_missing: качать ли недостающие фирменные текстуры с jackbox.ru при первой загрузке.
 download_game_images: качать ли изображения игр и emoji с CDN Jackbox в локальный кэш.
-    Для полностью локального режима обе настройки должны быть выключены.
+    Для полностью локального режима загрузка изображений должна быть выключена.
 """
 
 from __future__ import annotations
@@ -27,8 +26,8 @@ DEFAULTS = {
     "porthole_enabled": True, # строка Porthole на главном экране и дополнительный веб-порт
     "porthole_port": 80,      # веб-порт для Porthole; не 80 = дополнительный HTTP-порт (напр. 9999)
     "auto_start_full": False, # нажать VIP-действие start, когда комната заполнена
+    "localbox_controller": True,  # собственный экран входа, переводы и моды
     "game_trust": False,    # пользователь согласился: лаунчер поддерживает доверие CA для всех игр Jackbox
-    "download_missing": True,
     "download_game_images": True,
     "tts_engine": "auto",   # auto | silero | piper | espeak | silent
     "tts_voice": "eugene",  # голос Silero: eugene | baya | kseniya | xenia | aidar | random
@@ -82,6 +81,9 @@ def load() -> dict:
                 data["server_url_auto"] = _looks_auto(saved.get("server_url", ""))
     except Exception:  # noqa: BLE001
         pass
+    data.pop("download_missing", None)
+    data.pop("vip_minigames", None)
+    data.pop("scenario_game_path", None)
     return data
 
 

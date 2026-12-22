@@ -183,8 +183,7 @@ def run_gui():
     cfg0 = settings.load()
     url_var = tk.StringVar(value=settings.server_host(cfg0))
     state = {"engine": None, "qr_window": None, "qr_image": None, "qr_code": None,
-             "qr_busy": False, "qr_error": None, "settings_window": None, "starting": False,
-             "client_busy": False}
+             "qr_busy": False, "qr_error": None, "settings_window": None, "starting": False}
     qr_client = qr.QRClient()
     lifecycle_lock = threading.Lock()
 
@@ -204,7 +203,7 @@ def run_gui():
     settings_btn = RoundedButton(header, tr('Настройки'), width=112, height=42, radius=12)
     settings_btn.pack(side="right", anchor="center")
 
-    update_state = {"release": None, "busy": False}
+    update_state = {"release": None, "busy": False, "client_available": False}
     update_btn = ttk.Button(header, text=tr('Проверить обновления'))
     update_btn.pack(side="right", anchor="center", padx=(0, 8))
 
@@ -267,13 +266,13 @@ def run_gui():
         host = url_var.get().strip() or "localhost"
         player_url_var.set("http://" + host)
         try:
-            # Linux: one line with the game-only CA file (-cafile + SSL_CERT_FILE); Windows: only serverUrl.
+            # The saved trust mode selects system roots or a process-local CA file.
             command_var.set(game_tls.steam_launch_options(host))
         except ValueError:
             command_var.set(tr('Укажи корректный адрес сервера в настройках'))
     url_var.trace_add("write", refresh_address)
     refresh_address()
-    # The Linux line names the game CA file; write it now so the game connects without a server restart.
+    # Prepare the public game CA file without changing system trust.
     threading.Thread(target=game_tls.prepare_game_cafile, daemon=True).start()
     address_label = tk.Label(connection, textvariable=player_url_var, bg=CARD, fg=FG,
                             font=(MONO, 13, "bold"), anchor="w", justify="left")
@@ -281,11 +280,6 @@ def run_gui():
     network_hint = tk.Label(connection, text=tr('Телефон и компьютер должны быть в одной сети.'), bg=CARD, fg=MUTED,
                             font=(FONT, 9), anchor="w", justify="left", wraplength=300)
     network_hint.grid(row=2, column=0, sticky="w", pady=(8, 0))
-    download_ru_btn = ttk.Button(connection, text=tr('Скачать русский клиент'))
-    download_ru_btn.grid(row=2, column=1, sticky="e", padx=(12, 0), pady=(8, 0))
-    if language() != "ru":
-        download_ru_btn.grid_remove()
-
     def copy_text(value, message):
         root.clipboard_clear()
         root.clipboard_append(value)
@@ -459,7 +453,7 @@ def run_gui():
     def resize_main(event=None):
         width = event.width if event is not None else outer.winfo_width()
         hero_subtitle.configure(wraplength=max(240, width - 110))
-        available = max(120, width - (download_ru_btn.winfo_reqwidth() if language() == "ru" else 0) - 112)
+        available = max(120, width - 112)
         address_label.configure(wraplength=available)
         network_hint.configure(wraplength=available)
     outer.bind("<Configure>", resize_main)
@@ -757,7 +751,6 @@ def run_gui():
         qr_position_var = tk.StringVar(value=tr(dict(QR_POSITIONS).get(cfg.get("qr_position"), QR_POSITIONS[0][1])))
         auto_start_var = tk.BooleanVar(value=cfg.get("auto_start_full", False))
         update_check_var = tk.BooleanVar(value=cfg.get("update_check", True))
-        dl_var = tk.BooleanVar(value=cfg.get("download_missing", True))
         game_images_var = tk.BooleanVar(value=cfg.get("download_game_images", True))
         porthole_var = tk.BooleanVar(value=cfg.get("porthole_enabled", True))
         public_var = tk.BooleanVar(value=cfg.get("allow_public", False))
@@ -805,10 +798,10 @@ def run_gui():
         tab_bar = tk.Frame(outer, bg=BG)
         tab_bar.pack(fill="x", pady=(0, 14))
         tab_buttons = []
-        for index, name in enumerate((tr('Сервер'), tr('Озвучка'), tr('Додо Ре Ми'), tr('Оверлей'))):
+        for index, name in enumerate((tr('Сервер'), tr('Озвучка'), tr('Додо Ре Ми'), tr('Оверлей'), tr('Читы'))):
             tab_bar.columnconfigure(index, weight=1, uniform="tabs")
-            button = RoundedButton(tab_bar, name, width=120, height=40, radius=10,
-                                   font=(FONT, 10))
+            button = RoundedButton(tab_bar, name, width=88, height=40, radius=10,
+                                   font=(FONT, 9))
             button.grid(row=0, column=index, sticky="ew", padx=(0 if index == 0 else 4, 0))
             tab_buttons.append(button)
 
@@ -887,6 +880,11 @@ def run_gui():
         language_combo = ttk.Combobox(card, textvariable=language_var, state="readonly",
                                      values=list(LANGUAGES.values()))
         language_combo.pack(fill="x")
+        def scroll_over_language(event):
+            _on_wheel(event)
+            return "break"  # Stop the combobox class binding from selecting a language.
+        for sequence in WHEEL_SEQS:
+            language_combo.bind(sequence, scroll_over_language)
         def change_language(_event=None):
             previous = language()
             selected = next(code for code, name in LANGUAGES.items() if name == language_var.get())
@@ -899,10 +897,6 @@ def run_gui():
                 settings_feedback.set(tr('Ошибка сохранения.\nПроверьте права на папку launcher.'))
                 return
             translations.set_language(selected)
-            if selected == "ru":
-                download_ru_btn.grid()
-            else:
-                download_ru_btn.grid_remove()
             refresh_address()
             root.update_idletasks()
             resize_main()
@@ -952,12 +946,10 @@ def run_gui():
         ttk.Label(card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
                   text=tr('Нужно для проброса портов на роутере. Локальная сеть, Porthole, Radmin VPN, Hamachi и Tailscale работают и без этой галочки; сервер на VPS пускает всех всегда.')
                   ).pack(anchor="w", pady=(5, 8))
-        ttk.Checkbutton(card, text=tr('Скачивать недостающие текстуры с jackbox.ru'),
-                        variable=dl_var, style="Card.TCheckbutton").pack(anchor="w")
         ttk.Checkbutton(card, text=tr('Скачивать изображения игр и emoji'),
                         variable=game_images_var, style="Card.TCheckbutton").pack(anchor="w", pady=(6, 0))
         ttk.Label(card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
-                  text=tr('Изображения игр скачиваются с CDN Jackbox и сохраняются в кэш; селфи остаются на сервере. Для игры без интернета отключите обе галочки: доступны будут только уже сохранённые файлы. Телефоны подключаются по локальной сети.')
+                  text=tr('Изображения игр скачиваются с CDN Jackbox и сохраняются в кэш; селфи остаются на сервере. Для игры без интернета отключите загрузку изображений: доступны будут только уже сохранённые файлы. Телефоны подключаются по локальной сети.')
                   ).pack(anchor="w", pady=(6, 0))
         service_buttons = ttk.Frame(card, style="Card.TFrame")
         service_buttons.pack(anchor="w", pady=(10, 0))
@@ -1024,47 +1016,58 @@ def run_gui():
                   font=(FONT, 14, "bold")).pack(anchor="w", pady=(0, 12))
         ttk.Checkbutton(card3, text=tr('Собирать выступления на этом компьютере'),
                         variable=dodo_var, style="Card.TCheckbutton").pack(anchor="w")
-        ttk.Label(card3, text=tr('Папка Jackbox 10 или games/NopusOpus/songs:'), style="Card.TLabel").pack(anchor="w", pady=(10, 2))
+        ttk.Label(card3, text=tr('Папка Jackbox 10, songs или instruments:'), style="Card.TLabel").pack(anchor="w", pady=(10, 2))
         game_row = ttk.Frame(card3, style="Card.TFrame")
         game_row.pack(fill="x")
         ttk.Entry(game_row, textvariable=game_path_var).pack(side="left", fill="x", expand=True)
         def select_dodo_game():
             from tkinter import filedialog
-            directory = filedialog.askdirectory(parent=root, title=tr('Папка Jackbox 10 или songs'),
+            directory = filedialog.askdirectory(parent=root, title=tr('Папка Jackbox 10, songs или instruments'),
                                                 initialdir=game_path_var.get() or str(plat.repo_root()))
             if directory:
                 game_path_var.set(directory)
         ttk.Button(game_row, text=tr('Выбрать'), command=select_dodo_game).pack(side="right", padx=(6, 0))
         import_status = tk.StringVar()
-        def copy_dodo_music():
+        def copy_dodo_assets(instruments=False):
             directory = game_path_var.get().strip()
             if not directory:
-                import_status.set(tr('Сначала выбери папку Jackbox 10 или songs.'))
+                import_status.set(tr('Сначала выбери папку Jackbox 10, songs или instruments.'))
                 return
             try:
-                dodo.songs_directory(directory)
+                if instruments:
+                    dodo.instruments_directory(directory)
+                else:
+                    dodo.songs_directory(directory)
             except (ValueError, OSError) as error:
                 import_status.set(str(error))
                 return
             import_button.configure(state="disabled")
-            import_status.set(tr('Копируем музыку…'))
+            instruments_button.configure(state="disabled")
+            import_status.set(tr('Подготавливаем инструменты и загружаем недостающие сэмплы…') if instruments else tr('Копируем музыку…'))
             def work():
                 try:
-                    count = dodo.import_dodo(directory, plat.repo_root(), log)
+                    importer = dodo.import_instruments if instruments else dodo.import_dodo
+                    count = importer(directory, plat.repo_root(), log)
                     def done():
                         dodo_var.set(True)
-                        import_status.set(tr('Скопировано файлов музыки: {0}. Нажми «Сохранить».', count))
+                        import_status.set(tr('Готово сэмплов инструментов: {0}. Нажми «Сохранить».', count)
+                                          if instruments else tr('Скопировано файлов музыки: {0}. Нажми «Сохранить».', count))
                     call_ui(0, done)
                 except (ValueError, OSError) as error:
                     message = str(error)
                     call_ui(0, lambda: import_status.set(message))
+                finally:
+                    call_ui(0, lambda: instruments_button.configure(state="normal"))
             in_thread(work, import_button)
-        import_button = ttk.Button(card3, text=tr('Импортировать музыку'), command=copy_dodo_music)
+        import_button = ttk.Button(card3, text=tr('Импортировать музыку'), command=copy_dodo_assets)
         import_button.pack(anchor="w", pady=(6, 0))
+        instruments_button = ttk.Button(card3, text=tr('Импортировать инструменты'),
+                                       command=lambda: copy_dodo_assets(instruments=True))
+        instruments_button.pack(anchor="w", pady=(6, 0))
         ttk.Label(card3, textvariable=import_status, style="Card.TLabel", foreground=MUTED,
                   wraplength=WRAP).pack(anchor="w", pady=(4, 0))
         ttk.Label(card3, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
-                  text=tr('Музыка и сэмплы копируются в LocalBox по кнопке. Файлы игры сохраняются. Нужен ffmpeg в PATH или runtime/. Без музыки звучат только сыгранные ноты.')
+                  text=tr('Музыка и сэмплы сохраняются в LocalBox. Если в instruments есть только config.json, недостающие звуки загружаются с CDN Jackbox — нужен интернет. Файлы игры сохраняются. Для рендера нужен ffmpeg.')
                   ).pack(anchor="w", pady=(6, 0))
 
         def open_folder(d, label):
@@ -1085,6 +1088,9 @@ def run_gui():
         ttk.Button(dodo_btns, text=tr('Открыть папку песен'),
                    command=lambda: open_folder(plat.repo_root() / "server" / "render" / "nopus-opus" / "songs",
                                                 tr('Папка бэкингов'))).pack(fill="x")
+        ttk.Button(dodo_btns, text=tr('Открыть папку инструментов'),
+                   command=lambda: open_folder(plat.repo_root() / "server" / "render" / "nopus-opus" / "instruments",
+                                                tr('Папка инструментов'))).pack(fill="x", pady=(6, 0))
         ttk.Button(dodo_btns, text=tr('Открыть runtime для ffmpeg'),
                    command=lambda: open_folder(plat.repo_root() / "runtime",
                                                 tr('Папка runtime'))).pack(fill="x", pady=(6, 0))
@@ -1107,21 +1113,19 @@ def run_gui():
                   text=tr('Инструмент громче = отчётливее ноты; бэкинг тише = меньше музыки. Применяется к следующему рендеру.')
                   ).pack(anchor="w", pady=(4, 0))
 
-        # --- Читы (оверлей в игре) ---
-        card4 = ttk.Frame(right, style="Card.TFrame", padding=20)
-        card4.pack(fill="x", pady=(14, 0))
-        ttk.Label(card4, text=tr('Оверлей и код комнаты'), style="Card.TLabel",
+        cheats_card = ttk.Frame(right, style="Card.TFrame", padding=20)
+        ttk.Label(cheats_card, text=tr('Читы'), style="Card.TLabel",
                   font=(FONT, 14, "bold")).pack(anchor="w", pady=(0, 10))
-        ttk.Label(card4, text=tr('Ники с читами (через запятую):'), style="Card.TLabel").pack(anchor="w", pady=(6, 2))
-        ttk.Entry(card4, textvariable=admin_var).pack(fill="x")
-        ttk.Checkbutton(card4, text=tr('Подсвечивать найденные правильные варианты\nна кнопках в игре'),
+        ttk.Label(cheats_card, text=tr('Ники с читами (через запятую):'), style="Card.TLabel").pack(anchor="w", pady=(6, 2))
+        ttk.Entry(cheats_card, textvariable=admin_var).pack(fill="x")
+        ttk.Checkbutton(cheats_card, text=tr('Подсвечивать найденные правильные варианты\nна кнопках в игре'),
                         variable=cheat_highlight_var, style="Card.TCheckbutton").pack(anchor="w", pady=(6, 0))
-        ttk.Checkbutton(card4, text=tr('Показывать правильные ответы в панели'),
+        ttk.Checkbutton(cheats_card, text=tr('Показывать правильные ответы в панели'),
                         variable=cheat_answer_var, style="Card.TCheckbutton").pack(anchor="w")
-        ttk.Checkbutton(card4, text=tr('Показывать цену картины (Дуракцион) —\nценник у картины'),
+        ttk.Checkbutton(cheats_card, text=tr('Показывать цену картины (Дуракцион) —\nценник у картины'),
                         variable=cheat_price_var, style="Card.TCheckbutton").pack(anchor="w")
-        ttk.Label(card4, text=tr('Папка со всеми Jackbox или отдельной игрой (пусто = Steam):'), style="Card.TLabel").pack(anchor="w", pady=(8, 2))
-        content_row = ttk.Frame(card4, style="Card.TFrame")
+        ttk.Label(cheats_card, text=tr('Папка со всеми Jackbox или отдельной игрой (пусто = Steam):'), style="Card.TLabel").pack(anchor="w", pady=(8, 2))
+        content_row = ttk.Frame(cheats_card, style="Card.TFrame")
         content_row.pack(fill="x")
         ttk.Entry(content_row, textvariable=cheat_content_var).pack(side="left", fill="x", expand=True)
         def select_cheat_content():
@@ -1131,9 +1135,12 @@ def run_gui():
             if directory:
                 cheat_content_var.set(directory)
         ttk.Button(content_row, text=tr('Выбрать'), command=select_cheat_content).pack(side="right", padx=(6, 0))
-        ttk.Label(card4, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
+        ttk.Label(cheats_card, style="Card.TLabel", foreground=MUTED, justify="left", wraplength=WRAP,
                   text=tr('Кто вписан — заходит в игру под этим ником и получает оверлей читов (вкладка справа, или Ctrl+Shift+K): God view (секретные ответы/голоса/рисунки всех), подсветка правильного ответа, подмена значений, кик/бан/мьют. Для Бредовухи и Смертельной вечеринки ответы читаются из файлов игры: выбери папку с тем же переводом. В Дуракционе видны оценки картин, переданные игрокам. Пустой список ников = читы выключены.')
                   ).pack(anchor="w", pady=(6, 0))
+        card4 = ttk.Frame(right, style="Card.TFrame", padding=20)
+        ttk.Label(card4, text=tr('Оверлей и код комнаты'), style="Card.TLabel",
+                  font=(FONT, 14, "bold")).pack(anchor="w", pady=(0, 10))
         # --- Код комнаты ---
         ttk.Label(card4, text=tr('Код комнаты (пусто = случайный):'), style="Card.TLabel").pack(anchor="w", pady=(10, 2))
         ttk.Entry(card4, textvariable=room_code_var).pack(fill="x")
@@ -1149,8 +1156,8 @@ def run_gui():
             cfg["qr_position"] = next((code for code, label in QR_POSITIONS
                                        if qr_position_var.get() in (label, tr(label))), QR_POSITIONS[0][0])
             cfg["auto_start_full"] = auto_start_var.get()
+            cfg["localbox_controller"] = True
             cfg["update_check"] = update_check_var.get()
-            cfg["download_missing"] = dl_var.get()
             cfg["download_game_images"] = game_images_var.get()
             cfg["porthole_enabled"] = porthole_var.get()
             cfg["allow_public"] = public_var.get()
@@ -1185,7 +1192,7 @@ def run_gui():
             log(tr('Настройки сохранены (озвучка: {0} / {1}). Применятся при следующем запуске сервера.', tts_var.get(), voice_var.get()))
             win.destroy()
 
-        pages = (card, card2, card3, card4)
+        pages = (card, card2, card3, card4, cheats_card)
         def select_tab(index):
             for page in pages:
                 page.pack_forget()
@@ -1206,52 +1213,36 @@ def run_gui():
     start_btn.set_command(on_start)
     settings_btn.set_command(open_settings)
 
-    def on_download_russian():
-        if language() != "ru":
-            return
-        if state["client_busy"] or update_state["busy"]:
-            return
-        state["client_busy"] = True
-        download_ru_btn.configure(state="disabled", text=tr('Скачиваю клиент…'))
-        update_btn.configure(state="disabled")
-        feedback_var.set(tr('Ищу Release с архивом русского клиента…'))
-        def work():
-            message = ""
-            installed = False
-            reused = False
-            try:
-                manager = updates.russian_client()
-                info = manager.release_info()
-                reused = manager.already_installed(plat.repo_root() / "client-ru", info)
-                manager.install_client(plat.repo_root(), info=info, log=log)
-                installed = True
-                message = tr('Русский клиент Release {0} {1}.', info['tag'], tr('уже установлен') if reused else tr('установлен'))
-            except Exception as error:
-                message = tr('Не удалось скачать русский клиент: ') + str(error)
-                log(message)
-            finally:
-                def finished():
-                    state["client_busy"] = False
-                    download_ru_btn.configure(state="normal", text=tr('Скачать русский клиент'))
-                    update_btn.configure(state="normal")
-                    suffix = tr(' Перезапусти сервер, чтобы использовать его.') if installed and not reused and state["engine"] else ""
-                    feedback_var.set(message + suffix)
-                call_ui(0, finished)
-        threading.Thread(target=work, daemon=True).start()
-    download_ru_btn.configure(command=on_download_russian)
+    def update_controller():
+        manager = updates.client()
+        available = manager.check_update(plat.repo_root())
+        update_state["client_available"] = available["available"]
+        if not available["available"]:
+            return tr('Клиент уже обновлён.')
+        if state.get("engine"):
+            room = qr_client.status()
+            if room and room.get("qrVisible") is False:
+                return tr('Обновление клиента доступно. Установите его после завершения игры.')
+        manager.sync_client(plat.repo_root(), log)
+        update_state["client_available"] = False
+        return tr('Клиент обновлён.')
 
     def on_update():
-        if update_state["busy"] or state["starting"] or state["client_busy"]:
+        if update_state["busy"] or state["starting"]:
             return
         update_state["busy"] = True
         update_btn.configure(state="disabled")
-        download_ru_btn.configure(state="disabled")
         release = update_state["release"]
         feedback_var.set(tr('Скачиваю обновление…') if release else tr('Проверяю новые Releases…'))
         def work():
             directory = None
             handed_off = False
             try:
+                try:
+                    client_message = update_controller()
+                except Exception as error:
+                    client_message = tr('Не удалось обновить клиент: {0}', error)
+                    log(client_message)
                 manager = updates.updater()
                 if release is None:
                     available = manager.latest_release(plat.repo_root())
@@ -1259,10 +1250,10 @@ def run_gui():
                         update_state["release"] = available
                         if available:
                             update_btn.configure(text=tr('Обновить до {0}', available['tag_name']))
-                            feedback_var.set(tr('Доступна новая версия. Кнопка обновления установит её и перезапустит лаунчер.'))
+                            feedback_var.set(tr('Доступна новая версия. Кнопка обновления установит её и перезапустит лаунчер.') + " " + client_message)
                             show_release_notes(available)
                         else:
-                            feedback_var.set(tr('Новых выпусков нет. LocalBox {0}.', manager.current_version(plat.repo_root())))
+                            feedback_var.set(tr('Новых выпусков нет. LocalBox {0}.', manager.current_version(plat.repo_root())) + " " + client_message)
                     call_ui(0, checked)
                 else:
                     directory = updates.temporary_directory()
@@ -1289,7 +1280,8 @@ def run_gui():
                 def finished():
                     update_state["busy"] = False
                     update_btn.configure(state="normal")
-                    download_ru_btn.configure(state="normal")
+                    if not update_state["release"]:
+                        update_btn.configure(text=tr('Обновить клиент') if update_state["client_available"] else tr('Проверить обновления'))
                 call_ui(0, finished)
         threading.Thread(target=work, daemon=True).start()
     update_btn.configure(command=on_update)
@@ -1354,21 +1346,29 @@ def run_gui():
         if not cfg.get("update_check", True) or update_state["busy"] or update_state["release"]:
             return
         def work():
+            available = None
+            client_available = False
             try:
                 available = updates.updater().latest_release(plat.repo_root())
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 print(tr('Не удалось проверить обновления: {0}', error), flush=True)
-                return
-            if not available:
-                return
+            try:
+                client_available = updates.client().check_update(plat.repo_root())["available"]
+            except Exception as error:
+                print(tr('Не удалось проверить клиент: {0}', error), flush=True)
             def found():
                 if update_state["busy"] or update_state["release"]:
                     return
-                update_state["release"] = available
-                update_btn.configure(text=tr('Обновить до {0}', available['tag_name']))
-                feedback_var.set(tr('Доступна новая версия. Кнопка обновления установит её и перезапустит лаунчер.'))
-                if available["tag_name"] != cfg.get("update_skipped"):
-                    show_release_notes(available)
+                update_state["client_available"] = client_available
+                if available:
+                    update_state["release"] = available
+                    update_btn.configure(text=tr('Обновить до {0}', available['tag_name']))
+                    feedback_var.set(tr('Доступна новая версия. Кнопка обновления установит её и перезапустит лаунчер.'))
+                    if available["tag_name"] != cfg.get("update_skipped"):
+                        show_release_notes(available)
+                elif client_available:
+                    update_btn.configure(text=tr('Обновить клиент'))
+                    feedback_var.set(tr('Доступно обновление клиента. Будут докачаны только изменения.'))
             call_ui(0, found)
         threading.Thread(target=work, daemon=True).start()
 
@@ -1440,7 +1440,6 @@ def run_server_cli(ip, no_web, local=None, tts=None, voice=None):
     if local is not None or tts is not None or voice is not None:
         cfg = settings.load()
         if local is not None:
-            cfg["download_missing"] = not local
             cfg["download_game_images"] = not local
         if tts is not None:
             cfg["tts_engine"] = tts
@@ -1448,7 +1447,7 @@ def run_server_cli(ip, no_web, local=None, tts=None, voice=None):
             cfg["tts_voice"] = voice
         settings.save(cfg)
     cfg = settings.load()
-    fully_local = not (cfg.get("download_missing", True) or cfg.get("download_game_images", True))
+    fully_local = not cfg.get("download_game_images", True)
     print(tr('== LocalBox (сервер) == адрес: {0} | веб-клиент: {1} | режим: {2}', ip, tr('выкл') if no_web else tr('вкл'), tr('полностью локально') if fully_local else tr('докачка вкл')))
 
     if not engine.engine_dir().exists():

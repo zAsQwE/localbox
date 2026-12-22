@@ -29,7 +29,11 @@ Section "LocalBox"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\payload"
   File /r "${PAYLOAD_DIR}\*.*"
-  StrCpy $LatestSwitch " -Latest"
+  !ifdef BUNDLED_SETUP
+    StrCpy $LatestSwitch ""
+  !else
+    StrCpy $LatestSwitch " -Latest"
+  !endif
   ${GetParameters} $SetupArgs
   ClearErrors
   ${GetOptions} "$SetupArgs" "/local" $0

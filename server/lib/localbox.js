@@ -60,6 +60,11 @@ function findStartAction(room) {
         const value = entity.val;
         const id = playerIdFromEntity(room, entity);
         if (id == null) continue;
+        const shared = room.entities["bc:room"]?.val;
+        if (room.appTag === "triviadeath" && value.isAllowedToStartGame === true &&
+            shared?.state === "Lobby" && shared.lobbyState === "CanStart") {
+            return { player: room.players[id], responseKey: null, message: { startGame: true } };
+        }
         // Party Pack 8+ controllers write {action:"start"} into responseKey.
         const response = typeof value.responseKey === "string" ? room.entities[value.responseKey] : null;
         if (value.hasControls === true && value.status === "canStart" && response?.type === "object" &&
@@ -88,7 +93,7 @@ function tryAutoStart(room, log = console.log) {
         room.updateEntity(start.responseKey, { val: { action: "start" } }, start.player.profileId);
         room.notify(start.responseKey, true, start.player.profileId);
     } else {
-        room.send(start.player.profileId, room.host.profileId, { action: "start" });
+        room.send(start.player.profileId, room.host.profileId, start.message || { action: "start" });
     }
     log(`[room] ${room.code}: все ${players.length}/${room.maxPlayers} игроков в сборе — запускаю игру`);
     return true;

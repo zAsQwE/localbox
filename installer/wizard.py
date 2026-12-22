@@ -5,6 +5,7 @@ import argparse
 import os
 import queue
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from window import fit_window
 
 
 def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, run_after=False,
-               tts="piper", voices=None, cheat_content=None, tmp3_game=None, language=None, trust=True):
+               tts="piper", voices=None, cheat_content=None, tmp3_game=None, language=None, trust=False):
     import tkinter as tk
     from tkinter import filedialog, ttk
     from tkinter.font import nametofont
@@ -100,7 +101,6 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
     tmp3_path = tk.StringVar(value=str(tmp3_game or previous.get("tmp3_path", "")))
     tmp3_var = tk.BooleanVar(value=bool(tmp3_game))
     trust_var = tk.BooleanVar(value=bool(trust))
-    ru_var = tk.BooleanVar(value=russian and i18n.language() == "ru")
     default_runtime = [runtime_path.get()]
     def app_changed(*_):
         if runtime_path.get() == default_runtime[0]:
@@ -160,22 +160,21 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
     tts_hint = tk.StringVar()
     ttk.Label(left, textvariable=tts_hint, style="Muted.TLabel").grid(
         row=7, column=0, columnspan=2, sticky="w", pady=(3, 0))
-    russian_check = ttk.Checkbutton(left, text=tr('Скачать русский веб-клиент'), variable=ru_var)
-    russian_check.grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 0))
-    if i18n.language() != "ru":
-        russian_check.grid_remove()
-    editable.append(russian_check)
 
-    trust_check = ttk.Checkbutton(left, text=tr('Сделать сертификат доверенным для игр Jackbox (рекомендуется)'), variable=trust_var)
-    trust_check.grid(row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
-    editable.append(trust_check)
-    trust_hint = ttk.Label(left, text=tr('Windows один раз спросит подтверждение. Только там его ищут Windows-версии Jackbox.'),
+    trust_frame = ttk.Frame(left)
+    trust_frame.grid(row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    ttk.Label(trust_frame, text=tr('Сертификат LocalBox'), style="Section.TLabel").pack(anchor="w")
+    game_only = ttk.Radiobutton(trust_frame, text=tr('Только для игры (CA-файл)'), variable=trust_var, value=False)
+    game_only.pack(anchor="w", pady=(3, 0))
+    trust_check = ttk.Radiobutton(trust_frame, text=tr('Добавить CA в системное хранилище'), variable=trust_var, value=True)
+    trust_check.pack(anchor="w", pady=(3, 0))
+    editable.extend((game_only, trust_check))
+    trust_hint = ttk.Label(left, text=tr('Без системной установки: скопируйте параметры запуска из лаунчера. Поддержка CA-файла зависит от сборки игры.'),
                            style="Muted.TLabel", wraplength=300, justify="left")
     trust_hint.grid(row=10, column=0, columnspan=2, sticky="w", pady=(3, 0))
-    if os.name != "nt":
-        # Linux: nothing is installed; native packs use -cafile in the Steam launch line.
-        trust_var.set(False)
-        trust_check.grid_remove()
+    if os.name != "nt" and not sys.platform.startswith("linux"):
+        trust_var.set(False)  # macOS: trust is installed from nowhere yet.
+        trust_frame.grid_remove()
         trust_hint.grid_remove()
 
     tmp3_check = ttk.Checkbutton(right, text=tr('Патч Смертельной вечеринки 3'), variable=tmp3_var)
@@ -345,7 +344,8 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
             set_status(str(error), "error")
             return
         values = (app_path.get().strip(), runtime_path.get().strip(), engines[tts_var.get()], selected,
-                  chosen_game or None, dodo_var.get(), ru_var.get())
+                  chosen_game or None, dodo_var.get(), False)
+        chosen_trust = trust_var.get()
         running[0] = True
         controls()
         action.configure(text=tr('Скачиваем…'), state="disabled")
@@ -358,7 +358,7 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
         def work():
             try:
                 result = install(*values, system_deps=os.name != "nt", log=log, cheat_content=chosen_content,
-                                 tmp3_game=chosen_tmp3 or None, language=i18n.language(), trust=trust_var.get())
+                                 tmp3_game=chosen_tmp3 or None, language=i18n.language(), trust=chosen_trust)
                 events.put(("done", result))
             except Exception as error:
                 log(str(error))
@@ -417,12 +417,15 @@ if __name__ == "__main__":
     parser.add_argument("--cheat-content")
     parser.add_argument("--tmp3-game")
     parser.add_argument("--dodo", action="store_true")
-    parser.add_argument("--no-trust", action="store_true")
-    parser.add_argument("--ru", action="store_true")
+    trust_group = parser.add_mutually_exclusive_group()
+    trust_group.add_argument("--trust", dest="trust", action="store_true")
+    trust_group.add_argument("--no-trust", dest="trust", action="store_false")
+    parser.set_defaults(trust=False)
+    parser.add_argument("--ru", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--tts", choices=("piper", "silero", "both", "none", "espeak"), default="piper")
     parser.add_argument("--voices", default=PIPER_VOICES[0])
     args = parser.parse_args()
     run_wizard(args.target, args.runtime, args.game, args.dodo, args.ru, args.run,
                args.tts, [voice for voice in args.voices.split(",") if voice], args.cheat_content, args.tmp3_game, args.language,
-               trust=not args.no_trust)
+               trust=args.trust)

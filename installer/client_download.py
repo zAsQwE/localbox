@@ -1,187 +1,206 @@
-"""Install the web client from local files or a GitHub snapshot, without git clone."""
-
+"""Install and incrementally update the dedicated LocalBox controller Git repository."""
 if __package__:
     from .i18n import tr
+    from .update import update_lock
 else:
     from i18n import tr
+    from update import update_lock
 
-from pathlib import Path
 import argparse
 import json
-import re
+import os
+from pathlib import Path
 import shutil
+import subprocess
 import tempfile
-import time
-import urllib.request
-import zipfile
 
-from client_ru import client_entries
-from update import update_lock
-
-URL = 'https://codeload.github.com/DdejjCAT/jackbox.tv/zip/refs/heads/main'
-MAX_SIZE = 4 * 1024**3
-MAX_SECONDS = 30 * 60
-IGNORED = {'.git', '.hg', '.svn', '__pycache__', 'node_modules', '.DS_Store', '__MACOSX'}
+REPOSITORY = 'zAsQwE/localbox-controller'
+URL = 'https://github.com/' + REPOSITORY + '.git'
+BRANCH = 'main'
+REQUIRED = ('index.html', 'app.js', 'style.css', 'play.html', 'play.js')
 
 
-def download_archive(destination, log=print, url=URL):
-    destination = Path(destination)
-    partial = destination.with_suffix('.zip.part')
-    for attempt in range(1, 4):
-        size, started, reported = 0, time.monotonic(), 0
-        log(tr('Веб-клиент: загрузка ZIP с GitHub, попытка {0}/3…', attempt))
-        try:
-            request = urllib.request.Request(url, headers={'User-Agent': 'LocalBox-Setup', 'Accept-Encoding': 'identity'})
-            with urllib.request.urlopen(request, timeout=20) as response, partial.open('wb') as output:
-                total = int(response.headers.get('Content-Length', 0))
-                if total > MAX_SIZE:
-                    raise ValueError(tr('Архив веб-клиента слишком большой.'))
-                # read1 reports received data promptly, even on slow connections.
-                read = getattr(response, 'read1', response.read)
-                while chunk := read(256 * 1024):
-                    size += len(chunk)
-                    now = time.monotonic()
-                    if size > MAX_SIZE:
-                        raise ValueError(tr('Архив веб-клиента слишком большой.'))
-                    if now - started > MAX_SECONDS:
-                        raise TimeoutError(tr('Превышено время загрузки веб-клиента.'))
-                    output.write(chunk)
-                    if now - reported >= 2:
-                        progress = f'{size * 100 // total}% — ' if total else ''
-                        log(tr('Веб-клиент: {0}{1:.1f} МБ, {2:.1f} МБ/с', progress, size / 1024 ** 2, size / 1024 ** 2 / max(now - started, 0.01)))
-                        reported = now
-            if not size or (total and size != total):
-                raise OSError(tr('Архив веб-клиента скачан не полностью.'))
-            partial.replace(destination)
-            log(tr('Веб-клиент: ZIP скачан ({0:.1f} МБ).', size / 1024 ** 2))
-            return destination
-        except OSError as error:
-            log(tr('Загрузка веб-клиента прервалась: {0}', error))
-            if attempt == 3:
-                raise RuntimeError(tr('Не удалось скачать веб-клиент за 3 попытки. Повторите установку или используйте готовую папку client.')) from error
-        finally:
-            partial.unlink(missing_ok=True)
+def find_git(target):
+    target = Path(target)
+    try:
+        settings = json.loads((target / 'launcher/install-paths.json').read_text(encoding='utf-8-sig'))
+        candidate = settings.get('git')
+        if candidate and Path(candidate).is_file():
+            return str(Path(candidate).resolve())
+    except (OSError, ValueError, TypeError):
+        pass
+    for folder in ('runtime/git/cmd', 'runtime/git/bin', 'runtime/bin', 'runtime'):
+        candidate = target / folder / ('git.exe' if os.name == 'nt' else 'git')
+        if candidate.is_file():
+            return str(candidate.resolve())
+    executable = shutil.which('git')
+    if not executable:
+        raise RuntimeError(tr('Не найден Git для установки и обновления клиента.'))
+    return executable
 
 
-def install_client(target, runtime_dir=None, source=None, log=print):
+def git(target, arguments, cwd=None, log=None):
+    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GCM_INTERACTIVE': 'never'}
+    command = [find_git(target), *arguments]
+    options = dict(cwd=cwd, env=env, encoding='utf-8', errors='replace',
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if log is None:
+        result = subprocess.run(command, capture_output=True, timeout=90, **options)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or tr('Команда Git завершилась с ошибкой.'))
+        return result.stdout.strip()
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
+    tail = []
+    try:
+        for line in process.stdout:
+            message = line.strip()
+            if message:
+                tail.append(message)
+                tail = tail[-8:]
+                log(message)
+        if process.wait():
+            raise RuntimeError('\n'.join(tail) or tr('Команда Git завершилась с ошибкой.'))
+    finally:
+        process.stdout.close()
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+    return ''
+
+
+def normalize_remote(value):
+    value = value.strip().rstrip('/')
+    if value.startswith('git@github.com:'):
+        value = 'https://github.com/' + value.split(':', 1)[1]
+    return value.removesuffix('.git').lower()
+
+
+def is_checkout(target):
     target = Path(target).resolve()
-    client = target / 'client'
-    if (client / 'main').is_dir():
-        log(tr('Использую уже установленный веб-клиент.'))
-        return client
-    if client.exists():
-        raise ValueError(tr('Папка client неполная. Переместите её и повторите установку.'))
-    local = Path(source).resolve() / 'client' if source else None
-    with tempfile.TemporaryDirectory(prefix='localbox-client-', dir=target) as temp:
-        stage = Path(temp) / 'client'
-        if local and (local / 'main').is_dir() and (local / 'index.html').is_file():
-            log(tr('Использую готовый веб-клиент: {0}', local))
-            stage.mkdir()
-            count = 0
-            for file in local.rglob('*'):
-                relative = file.relative_to(local)
-                if any(part in IGNORED for part in relative.parts):
-                    continue
-                destination = stage / relative
-                if file.is_dir():
-                    destination.mkdir(parents=True, exist_ok=True)
-                    continue
-                if not file.is_file():
-                    continue
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(file, destination)
-                count += 1
-                if count % 500 == 0:
-                    log(tr('Веб-клиент: скопировано {0} файлов…', count))
-        else:
-            cache = Path(runtime_dir or target / 'runtime') / 'downloads'
-            cache.mkdir(parents=True, exist_ok=True)
-            archive = cache / 'jackbox-client.zip'
-            if not archive.is_file():
-                download_archive(archive, log)
-            else:
-                log(tr('Использую ранее скачанный ZIP веб-клиента.'))
-            try:
-                entries = client_entries(archive, label='client.zip')
-                stage.mkdir()
-                log(tr('Распаковываю веб-клиент: {0} файлов…', len(entries)))
-                with zipfile.ZipFile(archive) as package:
-                    for count, (name, entry) in enumerate(entries.items(), 1):
-                        destination = stage / name
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        with package.open(entry) as incoming, destination.open('wb') as output:
-                            shutil.copyfileobj(incoming, output)
-                        if count % 500 == 0:
-                            log(tr('Веб-клиент: распаковано {0}/{1} файлов…', count, len(entries)))
-            except (zipfile.BadZipFile, ValueError) as error:
-                archive.unlink(missing_ok=True)
-                raise ValueError(tr('Архив веб-клиента повреждён или имеет неверную структуру: {0}', error)) from error
-        stage.replace(client)
-    log(tr('Веб-клиент установлен.'))
-    return client
-
-
-def update_client(target, log=print):
-    target = Path(target).resolve()
-    target.mkdir(parents=True, exist_ok=True)
-    with update_lock(target):
-        return _update_client(target, log)
-
-
-def _update_client(target, log=print):
-    """Replace only the English controller, after validating a complete GitHub snapshot."""
-    target = Path(target).resolve()
-    target.mkdir(parents=True, exist_ok=True)
     client = target / 'client'
     if client.is_symlink():
         raise ValueError(tr('Папка client не должна быть символической ссылкой.'))
-    request = urllib.request.Request('https://api.github.com/repos/DdejjCAT/jackbox.tv/commits/main',
-                                     headers={'User-Agent': 'LocalBox-Setup', 'Accept': 'application/vnd.github+json'})
-    log(tr('Проверяю обновлённый client на GitHub…'))
-    with urllib.request.urlopen(request, timeout=25) as response:
-        revision = json.loads(response.read(2 * 1024**2 + 1)).get('sha', '')
-    if not isinstance(revision, str) or not re.fullmatch(r'[a-f0-9]{40}', revision):
-        raise ValueError(tr('GitHub не вернул версию веб-клиента.'))
-    marker = client / '.localbox-github.json'
-    log(tr('Веб-клиент: версия {0}', revision[:12]))
-    with tempfile.TemporaryDirectory(prefix='localbox-client-update-', dir=target) as temp:
-        work = Path(temp)
-        archive = work / 'client.zip'
-        download_archive(archive, log, url=f'https://codeload.github.com/DdejjCAT/jackbox.tv/zip/{revision}')
-        entries = client_entries(archive, label='client.zip')
-        stage = work / 'client'
-        stage.mkdir()
-        log(tr('Проверяю и распаковываю client: {0} файлов…', len(entries)))
-        with zipfile.ZipFile(archive) as package:
-            for number, (name, entry) in enumerate(entries.items(), 1):
-                destination = stage / name
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with package.open(entry) as source, destination.open('wb') as output:
-                    shutil.copyfileobj(source, output)
-                if number % 500 == 0:
-                    log(tr('Веб-клиент: распаковано {0}/{1} файлов…', number, len(entries)))
-        (stage / marker.name).write_text(json.dumps({'repository': 'DdejjCAT/jackbox.tv', 'revision': revision}), encoding='utf-8')
-        backup = work / 'previous-client'
+    if not (client / '.git').exists():
+        return False
+    top = Path(git(target, ['rev-parse', '--show-toplevel'], cwd=client)).resolve()
+    if top != client:
+        return False
+    origin = git(target, ['remote', 'get-url', 'origin'], cwd=client)
+    if normalize_remote(origin) != normalize_remote(URL):
+        raise ValueError(tr('В папке client находится другой Git-репозиторий. Его файлы сохранены.'))
+    return True
+
+
+def remote_revision(target):
+    output = git(target, ['ls-remote', '--exit-code', URL, 'refs/heads/' + BRANCH])
+    fields = output.split()
+    if len(fields) != 2 or fields[1] != 'refs/heads/' + BRANCH:
+        raise RuntimeError(tr('Git не вернул версию клиента.'))
+    return fields[0]
+
+
+def check_update(target):
+    target = Path(target).resolve()
+    checkout = is_checkout(target)
+    current = git(target, ['rev-parse', 'HEAD'], cwd=target / 'client') if checkout else None
+    revision = remote_revision(target)
+    return {'available': current != revision, 'installed': checkout, 'current': current, 'revision': revision,
+            'repository': REPOSITORY}
+
+
+def validate_tree(target, client, ref='HEAD'):
+    listing = git(target, ['ls-tree', ref, '--', *REQUIRED, 'main'], cwd=client)
+    entries = {}
+    for line in listing.splitlines():
+        info, name = line.split('\t', 1)
+        entries[name] = info.split()[:2]
+    for name in REQUIRED:
+        if entries.get(name) not in (['100644', 'blob'], ['100755', 'blob']):
+            raise ValueError(tr('В репозитории клиента отсутствуют необходимые файлы.'))
+    if entries.get('main') != ['040000', 'tree']:
+        raise ValueError(tr('В репозитории клиента отсутствуют игровые модули.'))
+
+
+def _clone(target, log):
+    client = target / 'client'
+    with tempfile.TemporaryDirectory(prefix='.localbox-client-', dir=target) as folder:
+        stage = Path(folder) / 'client'
+        log(tr('Клонирую клиент из {0}…', REPOSITORY))
+        git(target, ['clone', '--depth', '1', '--single-branch', '--branch', BRANCH, '--no-tags',
+                     '--progress', '--', URL, str(stage)], log=log)
+        validate_tree(target, stage)
+        for name in REQUIRED:
+            if (stage / name).is_symlink():
+                raise ValueError(tr('Файлы клиента не должны быть символическими ссылками.'))
+        backup = None
         if client.exists():
+            backup = Path(tempfile.mkdtemp(prefix='.localbox-client-backup-', dir=target)) / 'client'
             client.replace(backup)
         try:
             stage.replace(client)
         except BaseException:
-            if backup.exists():
+            if backup is not None:
                 backup.replace(client)
             raise
-    log(tr('Клиент обновлён. Можно продолжить вход в комнату.'))
+        if backup is not None:
+            log(tr('Прежняя папка клиента сохранена: {0}', backup))
     return client
 
 
+def _sync(target, log):
+    state = check_update(target)
+    if not state['available']:
+        log(tr('Клиент уже обновлён.'))
+        return {**state, 'updated': False}
+    client = target / 'client'
+    if not state['installed']:
+        _clone(target, log)
+    else:
+        # Never reset the user's files or discard their commits.
+        changed = git(target, ['status', '--porcelain', '--untracked-files=no'], cwd=client)
+        if changed:
+            raise RuntimeError(tr('В клиенте есть локальные изменения. Сохраните их перед обновлением; файлы не изменены.'))
+        log(tr('Докачиваю изменения клиента…'))
+        git(target, ['fetch', '--no-tags', '--progress', 'origin', BRANCH], cwd=client, log=log)
+        validate_tree(target, client, 'FETCH_HEAD')
+        if git(target, ['rev-list', 'FETCH_HEAD..HEAD'], cwd=client):
+            raise RuntimeError(tr('В клиенте есть локальные изменения. Сохраните их перед обновлением; файлы не изменены.'))
+        git(target, ['merge', '--ff-only', '--no-edit', 'FETCH_HEAD'], cwd=client, log=log)
+    revision = git(target, ['rev-parse', 'HEAD'], cwd=client)
+    manifest = client / '.localbox-ru.json'
+    if manifest.is_file() and not manifest.is_symlink():
+        os.utime(manifest, None)  # Refresh the running server's resource catalog.
+    log(tr('Клиент обновлён.'))
+    return {**state, 'updated': True, 'current': revision, 'revision': revision}
+
+
+def sync_client(target, log=print):
+    target = Path(target).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    with update_lock(target):
+        return _sync(target, log)
+
+
+def install_client(target, runtime_dir=None, source=None, log=print):
+    sync_client(target, log)
+    return Path(target).resolve() / 'client'
+
+
+def update_client(target, log=print):
+    sync_client(target, log)
+    return Path(target).resolve() / 'client'
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=tr('Обновить client с GitHub, сохранив client-ru и настройки LocalBox.'))
+    parser = argparse.ArgumentParser(description=tr('Установка и обновление клиента LocalBox через Git.'))
     parser.add_argument('--target', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--update', action='store_true')
+    parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    if not args.update:
-        parser.error(tr('Укажите --update для загрузки актуального client.'))
     try:
-        update_client(args.target, log=lambda message: print(message, flush=True))
-    except Exception as failure:
+        if args.check:
+            print(json.dumps(check_update(args.target), ensure_ascii=False))
+        else:
+            sync_client(args.target, log=lambda message: print(message, flush=True))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
         parser.exit(1, tr('Не удалось обновить client: {0}\n', failure))

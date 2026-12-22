@@ -23,6 +23,7 @@ module.exports = function handleBlobcast(client) {
     client.sendBlob = (obj) => {
         if (!obj || Object.keys(obj).length === 0) return;
         if (DEBUG) console.log("[bc> " + client.id + "] " + JSON.stringify(obj).slice(0, 240));
+        // Формат кадра проверен на работающем сервере (VPS): «5:::» + {name:"msg", args:[пакет]}.
         try { client.send("5:::" + network.stringify({ name: "msg", args: [obj] }, client, state.serverUrl)); } catch { /* закрыт */ }
     };
 
@@ -42,7 +43,7 @@ module.exports = function handleBlobcast(client) {
         if (parts.length < 3) return client.send("-1::");
         if (parts[0] === "0") { cleanup(); try { client.close(1000); } catch {} return; }
         if (parts[0] === "2") return; // heartbeat от клиента
-        if (parts[0] !== "5") return client.send("-1::");
+        if (parts[0] !== "5") return; // прочие кадры (connect/ack и т.п.) молча игнорируем — не рвём сессию
         const json = s.slice(4);
         let msg;
         try { msg = JSON.parse(json); } catch { return client.send("-1::"); }
@@ -57,7 +58,11 @@ module.exports = function handleBlobcast(client) {
             // неизвестные действия молча игнорируем (не рвём соединение)
         });
     });
-    client.on("close", cleanup);
+    client.on("close", (code, reason) => {
+        console.log("[bc] соединение " + client.id + " закрыто (code " + code +
+            (reason && reason.length ? ", reason: " + reason.toString().slice(0, 120) : "") + ")");
+        cleanup();
+    });
     client.on("error", () => {});
 };
 
@@ -65,8 +70,19 @@ const actions = {
     CreateRoom(c, msg) {
         if (c.isHost || c.isPlayer) return false;
         if (typeof msg.userId !== "string" || !msg.userId || typeof msg.appId !== "string" || !msg.appId) return false;
-        const opts = msg.options || {};
         const tag = state.register({ appId: msg.appId, appTag: state.games.appIds[msg.appId] });
+        // Хост уже создавал комнату, и его сокет дропнул (игры на socket.io 0.9 переподключаются,
+        // снова пройдя /room → /socket.io/1 → CreateRoom). Возвращаем его в ТУ ЖЕ комнату,
+        // чтобы код на экране не менялся и ожидавшие игроки не потерялись.
+        const existing = mgr.list().find((r) => !r.closed && r.blobcast && r.appTag === tag && String(r.hostUserId) === String(msg.userId));
+        if (existing) {
+            c.roomCode = existing.code; c.userId = msg.userId; c.isHost = true;
+            if (!existing.connect(c, msg.userId, "", "host", "blobcast")) return false;
+            c.sendBlob({ type: "Result", action: "CreateRoom", success: true, roomId: existing.code });
+            console.log("[blobcast] хост вернулся в комнату " + existing.code + " for " + tag + " userId: " + msg.userId);
+            return true;
+        }
+        const opts = msg.options || {};
         const room = new mgr.Room({
             appTag: tag, appId: msg.appId, userId: msg.userId,
             forceRoomId: opts.forceRoomId || (process.env.LOCALBOX_ROOM_CODE || "").trim() || null,
@@ -85,7 +101,7 @@ const actions = {
     JoinRoom(c, msg) {
         if (c.isHost || c.isPlayer) return false;
         const room = mgr.get(msg.roomId);
-        if (!room) return false;
+        if (!room || !mgr.hostConnected(room)) return false;
         if (typeof msg.userId !== "string" || !msg.userId || room.banned.includes(msg.userId)) return false;
         if (room.password && msg.password !== room.password) return false;
         const existing = room.findByUserId(msg.userId);
@@ -112,7 +128,7 @@ const actions = {
         if (!c.isHost || !room) return false;
         room.updateEntity("bc:room", { val: msg.blob });
         room.notify("bc:room", false);
-        c.sendBlob({ type: "Result", action: "SetRoomBlob", success: true });
+        c.sendBlob({ type: "Result", action: "SetRoomBlob", success: true, roomId: c.roomCode });
         return true;
     },
 
@@ -128,7 +144,7 @@ const actions = {
         }
         room.updateEntity(key, { val: msg.blob });
         room.notify(key, false);
-        c.sendBlob({ type: "Result", action: "SetCustomerBlob", success: true });
+        c.sendBlob({ type: "Result", action: "SetCustomerBlob", success: true, roomId: c.roomCode });
         return true;
     },
 
@@ -148,17 +164,17 @@ const actions = {
         if (msg.module === "audience") {
             room.audienceEnabled = true;
             if (!room.get("audience")) room.createEntity("audience/pn-counter", "audience", ["r *"], { count: room.audienceCount || 0 });
-            c.sendBlob({ type: "Result", action: "StartSession", module: "audience", name: msg.name, success: true, response: { count: room.audienceCount || 0 } });
+            c.sendBlob({ type: "Result", action: "StartSession", module: "audience", name: msg.name, success: true, roomId: c.roomCode, response: { count: room.audienceCount || 0 } });
         } else if (msg.module === "vote") {
             const options = opts.choices || [];
             const choices = Object.assign(Object.create(null), Array.isArray(options) ? Object.fromEntries(options.map((v) => [v, 0])) : options);
             room.createEntity("audience/count-group", msg.name, ["rw role:audience"], { choices });
-            c.sendBlob({ type: "Result", action: "StartSession", module: "vote", name: msg.name, success: true, response: {} });
+            c.sendBlob({ type: "Result", action: "StartSession", module: "vote", name: msg.name, success: true, roomId: c.roomCode, response: {} });
         } else if (msg.module === "comment") {
             room.createEntity("audience/text-ring", msg.name, ["rw role:audience"], { elements: [], limit: opts.maxComments || 1000 });
-            c.sendBlob({ type: "Result", action: "StartSession", module: "comment", name: msg.name, success: true, response: {} });
+            c.sendBlob({ type: "Result", action: "StartSession", module: "comment", name: msg.name, success: true, roomId: c.roomCode, response: {} });
         } else {
-            c.sendBlob({ type: "Result", action: "StartSession", module: msg.module, name: msg.name, success: true, response: {} });
+            c.sendBlob({ type: "Result", action: "StartSession", module: msg.module, name: msg.name, success: true, roomId: c.roomCode, response: {} });
         }
         return true;
     },
@@ -169,7 +185,7 @@ const actions = {
         if (msg.module === "audience") response = { count: room.audienceCount || 0 };
         else if (msg.module === "vote") { const e = room.entities[msg.name]; response = e ? (e.choices || {}) : {}; }
         else if (msg.module === "comment") { const e = room.entities[msg.name]; response = { comments: e ? e.elements : [] }; }
-        c.sendBlob({ type: "Result", action: "GetSessionStatus", module: msg.module, name: msg.name, success: true, response });
+        c.sendBlob({ type: "Result", action: "GetSessionStatus", module: msg.module, name: msg.name, success: true, roomId: c.roomCode, response });
         return true;
     },
     StopSession(c, msg) {
@@ -178,13 +194,14 @@ const actions = {
         let response = {};
         if (msg.module === "vote") { const e = room.entities[msg.name]; response = e ? (e.choices || {}) : {}; room.drop(msg.name); }
         else if (msg.module === "comment") { const e = room.entities[msg.name]; response = { comments: e ? e.elements : [] }; room.drop(msg.name); }
-        c.sendBlob({ type: "Result", action: "StopSession", module: msg.module, name: msg.name, success: true, response });
+        c.sendBlob({ type: "Result", action: "StopSession", module: msg.module, name: msg.name, success: true, roomId: c.roomCode, response });
         return true;
     },
 
     SendMessageToRoomOwner(c, msg) {
         const room = mgr.get(c.roomCode);
         if (!c.isPlayer || !room) return false;
+        if (msg.message?.action === "localbox:set-minigames") return false;
         const self = room.findByUserId(c.userId);
         if (!self || !room.host) return false;
         if (room.muted.has(self.profileId)) return true;

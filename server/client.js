@@ -13,17 +13,19 @@ const fs = require("fs");
 const path = require("path");
 const https = require("https");
 const admin = require("./lib/admin.js");
-const { layoutPaths } = require("./lib/client-paths.js");
+const { layoutPaths, translationManifest } = require("./lib/client-paths.js");
 const clientUpdates = require("./lib/client-updates.js");
+const patchController = require("./lib/controller-patches.js");
 
 const CLIENT_DIR = path.resolve(__dirname, process.env.LOCALBOX_CLIENT_DIR || "../client");
-// Сначала выбранный клиент, затем явно заданный фоллбэк, затем соседние client/ и client-ru/.
+// Сначала выбранный клиент, затем явно заданный фоллбэк и ресурсы единого client/.
 // Дополнительные картинки и другие ассеты доступны из обеих папок даже без настройки окружения.
 const FALLBACK_DIRS = [...new Set([
     process.env.LOCALBOX_CLIENT_FALLBACK
         ? path.resolve(__dirname, process.env.LOCALBOX_CLIENT_FALLBACK) : null,
     path.resolve(CLIENT_DIR, "../client"),
-    path.resolve(CLIENT_DIR, "../client-ru"),
+    path.join(CLIENT_DIR, "ru"),
+    path.basename(CLIENT_DIR) === "ru" ? path.dirname(CLIENT_DIR) : null,
 ].filter((dir) => dir && dir !== CLIENT_DIR))];
 const TEXT_EXT = new Set([".html", ".js", ".mjs", ".css", ".json", ".jet", ".webmanifest", ".map", ".svg"]);
 // Онлайн-докачка: если файла нет ни в основном каталоге, ни в фоллбэке — тянем его с LOCALBOX_FETCH_ORIGIN
@@ -130,6 +132,14 @@ function resolveFile(urlPath) {
             if (file) return file;
         }
     }
+    // Older mod CSS may request root-relative URLs outside the language route.
+    const relative = urlPath.split("?")[0].replace(/^\/+/, "");
+    const aliases = translationManifest(CLIENT_DIR).files;
+    for (const candidate of layoutPaths(relative)) {
+        if (!Object.hasOwn(aliases, candidate)) continue;
+        const file = resolveInDir(CLIENT_DIR, aliases[candidate]);
+        if (file) return file;
+    }
     return null;
 }
 
@@ -175,7 +185,16 @@ function sendBuffer(buf, ext, req, res) {
         const reqHost = req.headers.host || null;
         const secure = !!(req.socket && req.socket.encrypted); // страница отдана по https?
         let html = rewrite(buf.toString("utf8"), reqHost, secure);
-        if (ext === ".js" || ext === ".mjs") html = patchRoomCode(html);   // гибкая длина кода комнаты (русский/кастомный)
+        if (ext === ".js" || ext === ".mjs") {
+            html = patchRoomCode(html);   // гибкая длина кода комнаты (русский/кастомный)
+            html = patchController(html, req.url);
+        }
+        if (req.localboxAssetPrefix) {
+            // Keep each translation's assets in its own namespace, including
+            // old new URL("main/...", self.location) references.
+            html = html.replace(/(["'`(])\/?((?:main|tdot|mods|true_translation|the_box|box|test|general|images|assets)\/)/g,
+                "$1" + req.localboxAssetPrefix + "$2");
+        }
         if (ext === ".css") html = patchLayout(html);
         // Вставляем админ-оверлей (панельку читов) в HTML-страницы, если включены админы.
         if (ext === ".html" && admin.enabled()) {
@@ -270,4 +289,11 @@ module.exports = function localboxClient(req, res, next) {
     const ext0 = path.extname(urlPath.split("?")[0]).toLowerCase();
     if (FETCH_ORIGIN && ASSET_EXT.has(ext0)) return fetchAndCache(urlPath, req, res, next);
     return next();
+};
+
+module.exports.serveAsset = function (file, req, res) {
+    const ext = path.extname(file).toLowerCase();
+    if (!ASSET_EXT.has(ext)) return res.sendStatus(404);
+    res.setHeader("Cache-Control", "no-store");
+    fs.readFile(file, (error, data) => error ? res.sendStatus(404) : sendBuffer(data, ext, req, res));
 };

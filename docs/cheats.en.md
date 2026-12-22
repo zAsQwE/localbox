@@ -2,7 +2,7 @@
 
 # Admin cheats
 
-In launcher Settings, enter comma-separated admin nicknames. Enable answer highlighting, the correct-answer
+Open **Settings → Cheats** and enter comma-separated admin nicknames. Enable answer highlighting, the correct-answer
 panel or Bidiots painting values as desired. Save, restart the server and join with an authorized nickname.
 The overlay attaches to Ecast and older Blobcast games. Open it with the right-hand tab or Ctrl+Shift+K.
 On first use, enter an admin nickname and the **access key** shown in the launcher log when the server starts
@@ -12,8 +12,8 @@ On first use, enter an admin nickname and the **access key** shown in the launch
 
 LocalBox recognizes explicit correct-answer markers from game data. If the answer remains on the host computer,
 it can match the current question against installed game files: `content/*.jet` and
-`content/fibbageshortie|fibbagespecial|finalfibbage/*/data.jet`.
-Supported formats include Fibbage 2/3 and Trivia Murder Party 1/2, including multiple correct answers in final rounds.
+`content/questions|fibbageshortie|fibbagespecial|finalfibbage/*/data.jet`.
+Supported formats include Fibbage XL/2/3 and Trivia Murder Party 1/2, including multiple correct answers in final rounds.
 Other versions work only if they use these formats or send explicit correct-answer information.
 
 Steam libraries are discovered on Windows, Linux and macOS, including extra drives from `libraryfolders.vdf`.
@@ -23,6 +23,8 @@ A configured folder replaces Steam discovery. Console users can set `LOCALBOX_CH
 Content must match the version and translation of the running game. Matching uses question text and available choices;
 an ID alone is insufficient. Player lies, ordinary player answers, winner IDs and arbitrary numbers are not treated as correct answers.
 Choices highlight only when their text matches, including HTML/BBCode and single-letter/digit answers.
+UTF-8 BOMs, escaped blank markers and empty blank spans are supported. A current shared prompt can be
+matched with separately delivered player choices; text-description history is excluded.
 If no answer is found the panel reports that; personal Fibbage questions without a predefined file answer cannot be guessed.
 
 ## Bidiots

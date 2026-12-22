@@ -2,17 +2,23 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
 }
+def lanBuild = providers.gradleProperty('localboxLan').orElse('false').get().toBoolean()
+def legacySources = ['MainActivity.kt','PlayerActivity.kt','ApkPatch.kt','ApkFiles.kt','ApkInstall.kt',
+                     'ApkInspection.kt','BinaryManifest.kt','NetworkDex.kt','EcastDex.kt',
+                     'GameEndpoints.kt','LocalVpnService.kt','TcpProxy.kt','LegacyNetwork.kt'].collect { '**/' + it }
+def lanSources = ['**/LanActivity.kt','**/LanPlayerActivity.kt','**/LanWork.kt','**/LanHotspotService.kt']
 
 android {
     namespace 'tv.localbox.vpn'
     compileSdk 34
 
     defaultConfig {
-        applicationId "tv.localbox.vpn"
+        applicationId lanBuild ? "tv.localbox.lan" : "tv.localbox.vpn"
         minSdk 24
         targetSdk 34
-        versionCode 14
-        versionName "0.1.12-dev"
+        versionCode lanBuild ? 15 : 14
+        versionName lanBuild ? "0.1.13-lan-dev" : "0.1.12-dev"
+        buildConfigField 'boolean', 'LAN_ONLY', lanBuild.toString()
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
@@ -25,14 +31,31 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     packaging { jniLibs { useLegacyPackaging = true } }
+    buildFeatures { buildConfig true }
+    sourceSets {
+        main {
+            if (lanBuild) manifest.srcFile 'src/lan/AndroidManifest.xml'
+            java.exclude(lanBuild ? legacySources : lanSources)
+        }
+        test { if (lanBuild) java.exclude '**/ApkPatchTest.kt','**/EcastPatchTest.kt','**/EcastVariantsTest.kt' }
+    }
+}
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    exclude(lanBuild ? legacySources : lanSources)
+    if (lanBuild) {
+        exclude '**/ApkPatchTest.kt','**/EcastPatchTest.kt','**/EcastVariantsTest.kt'
+        exclude '**/ApkPatchDeviceTest.kt','**/EcastPatchDeviceTest.kt','**/SideBySideDeviceTest.kt','**/VpnRedirectDeviceTest.kt'
+    }
 }
 
 dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.google.zxing:core:3.5.3'
-    implementation 'com.android.tools.build:apksig:8.13.2'
-    implementation 'org.smali:dexlib2:2.5.2'
+    if (!lanBuild) {
+        implementation 'com.android.tools.build:apksig:8.13.2'
+        implementation 'org.smali:dexlib2:2.5.2'
+    }
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
     androidTestImplementation 'androidx.test:runner:1.6.2'

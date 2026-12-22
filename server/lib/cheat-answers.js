@@ -13,13 +13,17 @@ function text(value) {
     return "";
 }
 function normalize(value) {
-    return text(value).replace(/<blank\s*\/?\s*>|\[blank\]|_{2,}/gi, " BLANK ")
-        .replace(/<[^>]*>|\[\/?(?:i|b|u|s|br|color|size)(?:=[^\]]*)?\]/gi, "")
+    return text(value).normalize("NFKC")
         .replace(/&(?:#(x[0-9a-f]+|\d+)|([a-z]+));/gi, (all, num, name) => {
             if (num) { const n = num[0].toLowerCase() === "x" ? parseInt(num.slice(1), 16) : Number(num); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : all; }
             return ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " })[name.toLowerCase()] || all;
-        }).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().normalize("NFKC").toUpperCase();
+        }).replace(/<span\b[^>]*class=["'][^"']*\bblank\b[^"']*["'][^>]*>[\s_]*<\/span>/gi, " BLANK ")
+        .replace(/<blank\s*\/?\s*>|\[blank\]|_{2,}/gi, " BLANK ")
+        .replace(/<[^>]*>|\[\/?(?:i|b|u|s|br|color|size)(?:=[^\]]*)?\]/gi, "")
+        .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toUpperCase();
 }
+function questionOf(obj) { return text(obj.question || obj.questionText || obj.QuestionText || obj.prompt || obj.prompt1 || obj.text); }
+function readContent(file) { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); }
 function marked(choice) {
     return choice && typeof choice === "object" && ["correct", "isCorrect", "isTrue", "right"].some((k) => choice[k] === true);
 }
@@ -46,7 +50,7 @@ function explicitAnswers(obj) {
 function family(tag) {
     tag = String(tag || "").toLowerCase();
     if (/fibbage|fourbage/.test(tag)) return "fibbage";
-    if (/triviadeath/.test(tag)) return "trivia";
+    if (/triviadeath|triviamurderparty/.test(tag)) return "trivia";
     if (/auction|bidiots/.test(tag)) return "auction";
     return "other";
 }
@@ -55,7 +59,7 @@ class ContentIndex {
     constructor() { this.questions = new Map(); this.ids = new Map(); this.count = 0; }
     add(game, record) {
         const answers = explicitAnswers(record);
-        const question = text(record.question || record.questionText || record.QuestionText || record.prompt || record.text);
+        const question = questionOf(record);
         if (!answers.length || !normalize(question)) return;
         const item = { question, answers, choices: Array.isArray(record.choices) ? record.choices.map(text).filter(Boolean) : [] };
         const add = (map, key) => { if (!map.has(key)) map.set(key, []); map.get(key).push(item); };
@@ -69,17 +73,17 @@ class ContentIndex {
         for (const file of files) {
             if (file.isFile() && /^(?:TDQuestion.*|TDFinalRound|fibbageshortie|fibbagespecial|finalfibbage)\.jet$/i.test(file.name)) {
                 try {
-                    const data = JSON.parse(fs.readFileSync(path.join(content, file.name), "utf8"));
+                    const data = readContent(path.join(content, file.name));
                     for (const record of data.content || []) this.add(game, record);
                 } catch { /* Missing or unsupported content does not stop the server. */ }
             }
-            if (game !== "fibbage" || !file.isDirectory() || !/^(fibbageshortie|fibbagespecial|finalfibbage)$/i.test(file.name)) continue;
+            if (game !== "fibbage" || !file.isDirectory() || !/^(questions|shortie|fibbageshortie|fibbagespecial|finalfibbage)$/i.test(file.name)) continue;
             const dir = path.join(content, file.name);
             let entries; try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
             for (const entry of entries) {
                 if (!entry.isDirectory()) continue;
                 try {
-                    const data = JSON.parse(fs.readFileSync(path.join(dir, entry.name, "data.jet"), "utf8"));
+                    const data = readContent(path.join(dir, entry.name, "data.jet"));
                     const fields = Object.fromEntries((data.fields || []).map((f) => [f.n, f.v]));
                     this.add(game, { id: entry.name, question: fields.QuestionText, correctText: fields.CorrectText });
                 } catch { /* Some entries contain only audio or personal questions. */ }
@@ -87,7 +91,7 @@ class ContentIndex {
         }
     }
     lookup(game, obj) {
-        const question = text(obj.question || obj.questionText || obj.prompt || obj.text);
+        const question = questionOf(obj);
         const q = normalize(question);
         let candidates = q ? this.questions.get(game + ":" + q) || [] : [];
         // IDs alone are not enough: a translated game can reuse the English question's ID.
@@ -146,15 +150,29 @@ function loadInstalledContent(roots = steamRoots()) {
 
 function analyze(entities, appTag, index = new ContentIndex()) {
     const answers = [], prices = [], game = family(appTag);
+    // Modern controllers can receive a shared prompt separately from their choices.
+    // Use only current prompt/room entities, never the textDescriptions history.
+    const prompts = new Map();
+    for (const [key, entry] of Object.entries(entities)) {
+        if (!/^(?:bc:room|room|question|prompt)$/i.test(key)) continue;
+        const val = (entry.body || entry).val;
+        const question = typeof val === "string" ? val : val && questionOf(val);
+        if (normalize(question)) prompts.set(normalize(question), question);
+    }
+    const sharedQuestion = prompts.size === 1 ? [...prompts.values()][0] : "";
     for (const [entity, entry] of Object.entries(entities)) {
+        if (entity === "textDescriptions") continue;
         const body = entry.body || entry;
         const value = body.val;
         const walk = (obj, source, depth) => {
             if (!obj || typeof obj !== "object" || depth > 16) return;
             if (Array.isArray(obj)) { obj.forEach((v, i) => walk(v, source + "[" + i + "]", depth + 1)); return; }
             const direct = explicitAnswers(obj);
-            const fromContent = !direct.length && (game === "fibbage" || game === "trivia") ? index.lookup(game, obj) : [];
-            if (direct.length || fromContent.length) answers.push({ entity, source, question: text(obj.question || obj.prompt || obj.text), texts: direct.length ? direct : fromContent, method: direct.length ? "game" : "content" });
+            let fromContent = !direct.length && (game === "fibbage" || game === "trivia") ? index.lookup(game, obj) : [];
+            if (!direct.length && !fromContent.length && sharedQuestion && !questionOf(obj) && Array.isArray(obj.choices) && (game === "fibbage" || game === "trivia")) {
+                fromContent = index.lookup(game, { ...obj, question: sharedQuestion });
+            }
+            if (direct.length || fromContent.length) answers.push({ entity, source, question: questionOf(obj) || sharedQuestion, texts: direct.length ? direct : fromContent, method: direct.length ? "game" : "content" });
             if (game === "auction") {
                 // Bidiots sends each player appraisals as info: [{title, value}]. Collect all of them.
                 const title = text(obj.title || obj.artworkTitle || obj.paintingTitle);

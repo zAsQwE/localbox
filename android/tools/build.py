@@ -8,9 +8,27 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
+
+
+def verify_lan_apk(apk):
+    """Reject accidentally bundled legacy networking/patching classes before exporting."""
+    forbidden = ('ApkPatch', 'ApkInstall', 'ApkInspection', 'ApkSelection', 'ApkResult',
+                 'BinaryManifest', 'EcastDex', 'NetworkDex', 'GameEndpoints', 'LocalVpnService', 'TcpProxy')
+    with zipfile.ZipFile(apk) as archive:
+        for name in archive.namelist():
+            if name.endswith('.dex'):
+                data = archive.read(name)
+                for classname in forbidden:
+                    if ('Ltv/localbox/vpn/' + classname).encode() in data:
+                        raise RuntimeError(f'Legacy class in LAN APK: {classname}')
+        manifest = archive.read('AndroidManifest.xml')
+        for value in ('BIND_VPN_SERVICE', 'REQUEST_INSTALL_PACKAGES', 'android.net.VpnService'):
+            if any(value.encode(encoding) in manifest for encoding in ('utf-8', 'utf-16le')):
+                raise RuntimeError(f'Legacy permission/service in LAN APK: {value}')
 
 
 def build(options):
@@ -36,12 +54,15 @@ def build(options):
     assets = ROOT/'vpn/app/src/main/assets'
     assets.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO/'server/games.json', assets/'games.json')
-    subprocess.run([options.gradle, '--no-daemon', 'testDebugUnitTest', 'assembleDebug'],
+    subprocess.run([options.gradle, '--no-daemon', *(['-PlocalboxLan=true'] if options.lan else []), 'testDebugUnitTest', 'assembleDebug'],
                    cwd=ROOT/'vpn', env=env, check=True)
     output = ROOT/'dist'
     output.mkdir(exist_ok=True)
-    destination = output/'LocalBox-android-dev.apk'
-    shutil.copy2(ROOT/'vpn/app/build/outputs/apk/debug/app-debug.apk', destination)
+    built_apk = ROOT/'vpn/app/build/outputs/apk/debug/app-debug.apk'
+    if options.lan:
+        verify_lan_apk(built_apk)
+    destination = output/('LocalBox-android-lan.apk' if options.lan else 'LocalBox-android-dev.apk')
+    shutil.copy2(built_apk, destination)
     digest = hashlib.sha256(destination.read_bytes()).hexdigest()
     (output/'SHA256SUMS').write_text(f'{digest}  {destination.name}\n', encoding='utf-8')
     print('APK:', destination, flush=True)
@@ -52,4 +73,5 @@ if __name__ == '__main__':
     parser.add_argument('--sdk')
     parser.add_argument('--go', default='go')
     parser.add_argument('--gradle', default='./gradlew')
+    parser.add_argument('--lan', action='store_true', help='Build the LAN edition without VPN or APK patching code')
     build(parser.parse_args())

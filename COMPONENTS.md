@@ -2,13 +2,15 @@
 
 # Используемые компоненты и источники
 
+Интернет нужен только на время установки — дальше всё работает офлайн.
+
 ## Веб-клиенты (сайт для телефонов игроков)
 
-| Компонент | Что это | Лицензия | Источник |
-| --- | --- | --- | --- |
-| `client/` — английский | Снапшот сайта jackbox.tv | Права Jackbox Games | [DdejjCAT/jackbox.tv](https://github.com/DdejjCAT/jackbox.tv) |
-| `client-ru/` — русский | Перевод jackbox.ru | Права Jackbox Games; перевод — сообщество (jackbox.ru / What If?) | [jackbox.ru](https://jackbox.ru), архив `client-ru.zip` — в [Release](https://github.com/zAsQwE/localbox/releases) |
-| Картинки и реакции | Докачиваются с официального CDN и кэшируются | Права Jackbox Games | `cdn.jackboxgames.com`, `jackbox.ru` |
+| Компонент              | Что это                                      | Лицензия                                                          | Источник                                                                                                           |
+| ---------------------- | -------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `client/` — контроллер и английские ресурсы | Интерфейс LocalBox и игровые модули jackbox.tv                     | Права Jackbox Games                                               | [zAsQwE/localbox-controller](https://github.com/zAsQwE/localbox-controller)                                                      |
+| `client/mods`, `client/the_box` | Моды сообщества и The Box                           | Права Jackbox Games; перевод — сообщество (jackbox.ru / What If?) | [zAsQwE/localbox-controller](https://github.com/zAsQwE/localbox-controller) |
+| Картинки и реакции     | Докачиваются с официального CDN и кэшируются | Права Jackbox Games                                               | `cdn.jackboxgames.com`                                                                               |
 
 ## Сервер
 

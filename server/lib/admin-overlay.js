@@ -110,7 +110,9 @@ function pinPrice(){var tag=document.getElementById('lbxPrice');
  tag.style.display='';tag.textContent='💰 '+price.value;
  var rect=best.getBoundingClientRect();tag.style.left=Math.max(2,Math.min(window.innerWidth-(tag.offsetWidth||64)-2,rect.right-(tag.offsetWidth||64)))+'px';tag.style.top=Math.max(2,rect.bottom+4)+'px';
 }
-function normT(s){var node=document.createElement('div');node.innerHTML=String(s==null?'':s).replace(/<blank\s*\/?\s*>|\[blank\]|_{2,}/gi,' BLANK ').replace(/\[\/?(?:i|b|u|s|br|color|size)(?:=[^\]]*)?\]/gi,'');
+function normT(s){var node=document.createElement('div');node.innerHTML=String(s==null?'':s).normalize('NFKC');
+ var decoded=node.innerHTML.replace(/&lt;blank\s*\/?\s*&gt;/gi,' BLANK ').replace(/<span\b[^>]*class=["'][^"']*\bblank\b[^"']*["'][^>]*>[\s_]*<\/span>/gi,' BLANK ');
+ node.innerHTML=decoded.replace(/<blank\s*\/?\s*>|\[blank\]|_{2,}/gi,' BLANK ').replace(/\[\/?(?:i|b|u|s|br|color|size)(?:=[^\]]*)?\]/gi,'');
  return (node.textContent||'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim().normalize('NFKC').toUpperCase();}
 function relevantAnswers(){var all=hints.answers||[];if(!me)return all.filter(function(a){return a.entity==='bc:room'||!/^(bc:customer:|player[:\d])/.test(a.entity);});
  return all.filter(function(a){var k=a.entity;return k==='bc:room'||k==='bc:customer:'+me.userId||k==='player:'+me.id||k==='player'+me.id||k==='player:'+me.userId||!/^(bc:customer:|player[:\d])/.test(k);});}

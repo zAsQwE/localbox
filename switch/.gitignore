@@ -1,0 +1,22 @@
+# Build output and fetched dependencies (see build-switch.sh, test/fetch-deps.sh, ssl-trust/build.sh)
+build/
+app/build/
+app/*.elf
+app/*.nacp
+app/*.nro
+app/romfs/modules/
+sysmodule/build/
+sysmodule/*.elf
+sysmodule/*.nso
+sysmodule/*.npdm
+sysmodule/*.nsp
+sysmodule/*.map
+ssl-trust/Atmosphere-libs/
+ssl-trust/out/
+ssl-trust/localbox-ssl-trust/out/
+ssl-trust/localbox-ssl-trust/build/
+overlay/build/
+overlay/*.elf
+overlay/*.nacp
+overlay/*.ovl
+overlay/*.map

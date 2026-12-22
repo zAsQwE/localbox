@@ -82,7 +82,7 @@ class ServerService : Service() {
             busy = false
         }
         executor.shutdown()
-        LocalVpnService.requestStop(this)
+        NetworkShutdown.stop(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

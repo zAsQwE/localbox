@@ -11,17 +11,18 @@ $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 if (-not $Root) { $Root = Split-Path $PSScriptRoot -Parent }
 $Root = [IO.Path]::GetFullPath($Root)
-$options = @{language = $env:LOCALBOX_LANGUAGE; runtime = (Join-Path $Root 'runtime'); tts = 'piper'; voices = 'ru_RU-denis-medium'; game = ''; tmp3_game = ''; cheat_content = $null; dodo = '0'; russian = '0'}
+$options = @{language = $env:LOCALBOX_LANGUAGE; runtime = (Join-Path $Root 'runtime'); tts = 'piper'; voices = 'ru_RU-denis-medium'; game = ''; tmp3_game = ''; cheat_content = $null; dodo = '0'}
 if ($OptionsFile) {
     foreach ($line in Get-Content -LiteralPath $OptionsFile) {
         if ($line -match '^([^;\[=]+)=(.*)$') { $options[$matches[1].Trim()] = $matches[2] }
     }
 }
+if (-not $options.ContainsKey('trust')) { $options.trust = '0' }
 $runAfter = $false
 if ($Cli) {
     $usage = @(
         'install.bat [--console] [--language ru|en] [--runtime DIR] [--tts piper|silero|both|none] [--voices ru_RU-denis-medium,ru_RU-irina-medium]',
-        '            [--game JACKBOX10_DIR] [--dodo] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--ru] [--no-trust] [--server-url IP|auto] [--run]'
+        '            [--game JACKBOX10_DIR] [--dodo] [--cheat-content GAMES_DIR] [--tmp3-game TMP3_DIR] [--trust|--no-trust] [--server-url IP|auto] [--run]'
     )
     $cliArgs = @([regex]::Matches([string]$env:LOCALBOX_CLI_ARGS, '"([^"]*)"|(\S+)') | ForEach-Object {
         if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value }
@@ -39,7 +40,8 @@ if ($Cli) {
         }
         elseif ($argument -eq '--console') { $Prompt = $true }
         elseif ($argument -eq '--dodo') { $options.dodo = '1' }
-        elseif ($argument -eq '--ru') { $options.russian = '1' }
+        elseif ($argument -eq '--ru') { } # compatibility with old setup scripts
+        elseif ($argument -eq '--trust') { $options.trust = '1' }
         elseif ($argument -eq '--no-trust') { $options.trust = '0' }
         elseif ($argument -eq '--run') { $runAfter = $true }
         else { Write-Host (T 'Неизвестный аргумент: {0}' -Values @($argument)); $usage | ForEach-Object { Write-Host $_ }; exit 2 }
@@ -73,9 +75,10 @@ if ($Prompt) {
     $options.cheat_content = Read-Host (T 'Папка с играми для читов (Enter — поиск в Steam)')
     $answer = Read-Host (T 'IP сервера (Enter — определять автоматически при каждом запуске)')
     $options.server_url = if ($answer) { $answer } else { 'auto' }
+    $answer = Read-Host (T 'Добавить CA LocalBox в систему? Без этого — CA-файл для игры [y/N]')
+    $options.trust = if ($answer -match '^[yYдД]$') { '1' } else { '0' }
 }
 $options.language = $env:LOCALBOX_LANGUAGE
-if ($options.language -eq 'en') { $options.russian = '0' }
 if (-not $options.runtime) { $options.runtime = Join-Path $Root 'runtime' }
 $runtime = [IO.Path]::GetFullPath($options.runtime)
 $cache = Join-Path $runtime 'downloads'
@@ -226,8 +229,7 @@ try {
         if ($options.tmp3_game) { $installArgs += @('--tmp3-game', $options.tmp3_game) }
         if ($options.game) { $installArgs += @('--game', $options.game) }
         if ($options.dodo -eq '1') { $installArgs += '--dodo' }
-        if ($options.russian -eq '1') { $installArgs += '--ru' }
-        if ($options.trust -ne '0') { $installArgs += '--trust' }
+        if ($options.trust -eq '1') { $installArgs += '--trust' }
         if ($options.server_url) { $installArgs += @('--server-url', $options.server_url) }
     & $python @installArgs
     $status = $LASTEXITCODE

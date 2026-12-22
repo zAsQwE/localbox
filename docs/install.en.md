@@ -11,9 +11,9 @@ Internet is needed only during installation.
 
 1. Run `setup.exe`. It does not ask for administrator rights.
 2. Choose the language, the LocalBox folder (no spaces or non-Latin letters in the path) and voices.
-3. Optional: Russian web client, Jackbox 10 folder for Dodo Re Mi, games folder for cheats, TMP3 patch.
-4. Keep **Make the certificate trusted for Jackbox games** ticked and click **Download**.
-   At the end Windows asks about the LocalBox certificate — answer Yes.
+3. The client is cloned automatically from `zAsQwE/localbox-controller`. Optional: Jackbox 10 folder for Dodo Re Mi, games folder for cheats, TMP3 patch.
+4. Choose **Game only (CA file)**, the default, or **Add CA to the system trust store**, then click **Download**.
+   System installation requires Windows confirmation. Both modes prepare the public `certs/localbox-ca-bundle.pem`.
 5. Click **Open LocalBox**. Later use the LocalBox shortcut or `start-server.bat`.
 
 The installation log is `install.log` in the LocalBox folder.
@@ -29,11 +29,24 @@ A window with the same settings opens. Without a display the questions are asked
 system packages setup asks for your password once; don't run setup itself through `sudo`.
 The default folder is `~/.local/share/localbox`; LocalBox appears in the application menu.
 
-Unattended installation:
+Both setup UIs offer **Game only (CA file)** and **Add CA to the system trust store**.
+Console installation asks separately, defaulting to No. `--no-trust` stores `game_trust=false`,
+even after a previous opt-in, so future launcher starts do not import a CA. It does not remove a CA already installed.
+
+Copy the complete Steam launch line from the launcher. Linux uses `SSL_CERT_FILE=Z:/.../localbox-ca-bundle.pem %command%`
+with `-jbg.config serverUrl=IP` and `-cafile`. Windows uses the bundled `start-game-with-ca.cmd`,
+setting `SSL_CERT_FILE` only for the game process. Support depends on the game's TLS library;
+system-store-only builds still need system trust. TLS verification stays enabled.
+
+Unattended installation (game-only CA is the default):
 
 ```sh
-./setup-linux.run --console --target "$HOME/LocalBox" --tts piper --voices ru_RU-denis-medium --ru
+./setup-linux.run --console --target "$HOME/LocalBox" --tts piper --voices ru_RU-denis-medium --no-trust
 ```
+
+Use `--trust` to install a system CA, or `--no-trust` for game-only files.
+Build an installer using the current embedded code with `python3 tools/build-installers.py --bundled`;
+standard builds continue to download the latest Release.
 
 ## Updates
 

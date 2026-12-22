@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "installer"))
 from install import payload_files
 
 
-def linux_bundle(stage, output):
+def linux_bundle(stage, output, bundled=False):
     header = '''#!/bin/sh
 # LocalBox: самораспаковывающийся установщик Linux.
 set -eu
@@ -37,6 +37,9 @@ bash "$localbox_extract/setup.sh" "$@"
 exit $?
 __LOCALBOX_PAYLOAD__
 '''
+    if bundled:
+        header = header.replace('export LOCALBOX_BUNDLE_SOURCE="$localbox_extract"',
+                                'export LOCALBOX_BUNDLE_SOURCE="$localbox_extract"\nexport LOCALBOX_RELEASE_READY=1')
     with output.open("wb") as file:
         file.write(header.encode("utf-8"))
         with tarfile.open(fileobj=file, mode="w:gz") as archive:
@@ -59,13 +62,7 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def build(output_dir=None, windows=True, linux=True, makensis=None, version=None, client_ru_archive=None):
-    if client_ru_archive:
-        client_ru_archive = Path(client_ru_archive).expanduser().resolve()
-        if not client_ru_archive.is_file():
-            raise ValueError("Не найден архив русского клиента: " + str(client_ru_archive))
-        from client_ru import client_entries
-        client_entries(client_ru_archive)
+def build(output_dir=None, windows=True, linux=True, makensis=None, version=None, bundled=False):
     output_dir = Path(output_dir or ROOT / "dist").resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     compiler = makensis or os.environ.get("MAKENSIS") or shutil.which("makensis")
@@ -87,21 +84,16 @@ def build(output_dir=None, windows=True, linux=True, makensis=None, version=None
                     for path in sorted(stage.rglob("*")) if path.is_file()}
         (stage / "installer" / "payload-sha256.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if windows:
-            subprocess.run([str(compiler), "-V2", "-INPUTCHARSET", "UTF8", f"-DPAYLOAD_DIR={stage}",
+            subprocess.run([str(compiler), "-V2", "-INPUTCHARSET", "UTF8", *(["-DBUNDLED_SETUP"] if bundled else []), f"-DPAYLOAD_DIR={stage}",
                             f"-DOUTPUT_FILE={output_dir / 'setup.exe'}", str(ROOT / "installer" / "localbox.nsi")], check=True)
         if linux:
-            linux_bundle(stage, output_dir / "setup-linux.run")
+            linux_bundle(stage, output_dir / "setup-linux.run", bundled=bundled)
         with zipfile.ZipFile(output_dir / "localbox-update.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(stage.rglob("*")):
                 if path.is_file():
                     archive.write(path, path.relative_to(stage).as_posix())
     artifacts = [output_dir / name for enabled, name in ((windows, "setup.exe"), (linux, "setup-linux.run")) if enabled]
     artifacts.append(output_dir / "localbox-update.zip")
-    if client_ru_archive:
-        destination = output_dir / "client-ru.zip"
-        if client_ru_archive != destination.resolve():
-            shutil.copy2(client_ru_archive, destination)
-        artifacts.append(destination)
     (output_dir / "SHA256SUMS").write_text("".join(file_sha256(path) + "  " + path.name + "\n" for path in artifacts), encoding="utf-8")
     for path in artifacts:
         print(f"Готово: {path} ({path.stat().st_size:,} байт)")
@@ -113,14 +105,14 @@ if __name__ == "__main__":
     parser.add_argument("--output-dir")
     parser.add_argument("--makensis")
     parser.add_argument("--version", help="Версия будущего Release, например v1.2.0; по умолчанию version.json")
-    parser.add_argument("--client-ru-archive", help="Готовый ZIP русского клиента: скопировать в dist/client-ru.zip и добавить SHA-256")
+    parser.add_argument("--bundled", action="store_true", help="Использовать вложенный код установщика без загрузки другого Release")
     parser.add_argument("--linux-only", action="store_true")
     parser.add_argument("--windows-only", action="store_true")
     args = parser.parse_args()
     if args.linux_only and args.windows_only:
         parser.error("Выберите один фильтр платформы.")
     try:
-        build(args.output_dir, not args.linux_only, not args.windows_only, args.makensis, args.version, args.client_ru_archive)
+        build(args.output_dir, not args.linux_only, not args.windows_only, args.makensis, args.version, args.bundled)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         sys.exit(1)

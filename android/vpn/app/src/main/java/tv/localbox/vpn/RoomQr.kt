@@ -11,6 +11,7 @@ object RoomQr {
     fun room(): JSONObject? = if(ServerService.running) try { JSONObject(NativeServer.status()).optJSONObject("room") } catch(_: Exception) { null } else null
     fun visible(context: Context,room: JSONObject?): Boolean {
         if(room==null || !room.optBoolean("qrVisible") || !ClientCatalog.ready(context)) return false
+        if(BuildConfig.LAN_ONLY && !LanNetwork.currentLink(context,room.optString("joinUrl"))) return false
         val prefs=context.getSharedPreferences("localbox",0)
         return prefs.getBoolean("showQr",true) && prefs.getString("dismissedQr","")!=room.optString("id",room.optString("code"))
     }
