@@ -5,7 +5,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -16,6 +16,18 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
 from install import payload_files
+from update import ASSET_NAME, MANIFEST, TRUST_HELPER, validate_archive, version_tuple
+
+# The 1.1.2 updater is the oldest supported reader of the shared update ZIP.
+LEGACY_UPDATE_ROOT_FILES = {"LICENSE", "README.md", "start-server.sh", "start-server.bat", "setup.sh", "install.bat", "version.json"}
+LEGACY_UPDATE_SUFFIXES = {".py", ".js", ".json", ".md", ".txt", ".ps1", ".sh", ".nsi"}
+# Keep the already-installed helper and its manifest together during an update.
+INSTALLER_ONLY_FILES = {
+    TRUST_HELPER,
+    "launcher/setup/pki/windows-root.c",
+    "launcher/setup/pki/windows-root.json",
+    "launcher/setup/start-game-with-ca.cmd",
+}
 
 
 def linux_bundle(stage, output, bundled=False):
@@ -62,39 +74,54 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
+def build_update_archive(stage, manifest, archive_path, version):
+    update_manifest = {name: digest for name, digest in manifest.items() if name not in INSTALLER_ONLY_FILES}
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in update_manifest:
+            archive.write(stage / name, name)
+        archive.writestr(MANIFEST, json.dumps(update_manifest, indent=2))
+
+    validated = validate_archive(archive_path, version)
+    for name in validated:
+        path = PurePosixPath(name)
+        if name not in LEGACY_UPDATE_ROOT_FILES and (len(path.parts) < 2 or path.suffix not in LEGACY_UPDATE_SUFFIXES):
+            raise ValueError(f"Обновлятор LocalBox 1.1.2 отклонит файл в {ASSET_NAME}: {name}")
+
+
 def build(output_dir=None, windows=True, linux=True, makensis=None, version=None, bundled=False):
     output_dir = Path(output_dir or ROOT / "dist").resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     compiler = makensis or os.environ.get("MAKENSIS") or shutil.which("makensis")
     if windows and not compiler:
         raise RuntimeError("Для setup.exe нужен NSIS (makensis). Установите NSIS или передайте --makensis /путь/makensis.")
-    with tempfile.TemporaryDirectory(prefix="localbox-build-") as temp:
-        stage = Path(temp) / "payload"
+    names = [name for enabled, name in ((windows, "setup.exe"), (linux, "setup-linux.run")) if enabled]
+    names.append(ASSET_NAME)
+    with tempfile.TemporaryDirectory(prefix=".localbox-build-", dir=output_dir) as temp:
+        work = Path(temp)
+        stage = work / "payload"
         stage.mkdir()
         for relative in payload_files(ROOT):
             target = stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
         if version:
-            sys.path.insert(0, str(ROOT / "installer"))
-            from update import version_tuple
             version_tuple(version)
             (stage / "version.json").write_text(json.dumps({"version": version.lstrip("v")}, indent=2) + "\n", encoding="utf-8")
-        manifest = {path.relative_to(stage).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest = {path.relative_to(stage).as_posix(): file_sha256(path)
                     for path in sorted(stage.rglob("*")) if path.is_file()}
-        (stage / "installer" / "payload-sha256.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        build_update_archive(stage, manifest, work / ASSET_NAME, version)
+        (stage / MANIFEST).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if windows:
             subprocess.run([str(compiler), "-V2", "-INPUTCHARSET", "UTF8", *(["-DBUNDLED_SETUP"] if bundled else []), f"-DPAYLOAD_DIR={stage}",
-                            f"-DOUTPUT_FILE={output_dir / 'setup.exe'}", str(ROOT / "installer" / "localbox.nsi")], check=True)
+                            f"-DOUTPUT_FILE={work / 'setup.exe'}", str(ROOT / "installer" / "localbox.nsi")], check=True)
         if linux:
-            linux_bundle(stage, output_dir / "setup-linux.run", bundled=bundled)
-        with zipfile.ZipFile(output_dir / "localbox-update.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(stage.rglob("*")):
-                if path.is_file():
-                    archive.write(path, path.relative_to(stage).as_posix())
-    artifacts = [output_dir / name for enabled, name in ((windows, "setup.exe"), (linux, "setup-linux.run")) if enabled]
-    artifacts.append(output_dir / "localbox-update.zip")
-    (output_dir / "SHA256SUMS").write_text("".join(file_sha256(path) + "  " + path.name + "\n" for path in artifacts), encoding="utf-8")
+            linux_bundle(stage, work / "setup-linux.run", bundled=bundled)
+        sums = "".join(f"{file_sha256(work / name)}  {name}\n" for name in names)
+        (work / "SHA256SUMS").write_text(sums, encoding="utf-8")
+        for name in (*names, "SHA256SUMS"):
+            (work / name).replace(output_dir / name)
+
+    artifacts = [output_dir / name for name in names]
     for path in artifacts:
         print(f"Готово: {path} ({path.stat().st_size:,} байт)")
     return artifacts

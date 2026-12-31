@@ -9,19 +9,55 @@ import tempfile
 
 from .i18n import tr
 
+HELPER = Path(__file__).with_name("pki") / "windows-root-x64.exe"
+
 
 def helper_binary():
-    folder = Path(__file__).with_name("pki")
-    binary = folder / "windows-root-x64.exe"
-    manifest = json.loads((folder / "windows-root.json").read_text())
-    if hashlib.sha256(binary.read_bytes()).hexdigest() != manifest["sha256"]:
+    manifest = json.loads(HELPER.with_name("windows-root.json").read_text())
+    if hashlib.sha256(HELPER.read_bytes()).hexdigest() != manifest["sha256"]:
         raise ValueError(tr('Повреждён помощник Windows ROOT. Переустанови LocalBox.'))
-    return binary.resolve()
+    return HELPER.resolve()
+
+
+def _install_native(der):
+    import ctypes
+    from ctypes import wintypes
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    open_store = crypt32.CertOpenStore
+    open_store.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, wintypes.DWORD, wintypes.LPCWSTR]
+    open_store.restype = wintypes.HANDLE
+    add_cert = crypt32.CertAddEncodedCertificateToStore
+    add_cert.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_char_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    add_cert.restype = wintypes.BOOL
+    close_store = crypt32.CertCloseStore
+    close_store.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    close_store.restype = wintypes.BOOL
+
+    system_registry = 13  # CERT_STORE_PROV_SYSTEM_REGISTRY_W
+    current_user = 0x10000  # CERT_SYSTEM_STORE_CURRENT_USER
+    root = open_store(system_registry, 0, 0, current_user, "ROOT")
+    if not root:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        x509_asn_encoding = 1
+        replace_existing = 3  # CERT_STORE_ADD_REPLACE_EXISTING
+        if not add_cert(root, x509_asn_encoding, der, len(der), replace_existing, None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        close_store(root, 0)
 
 
 def command(public_ca, mode, *, wine=None, env=None):
-    binary = helper_binary()
     der = ssl.PEM_cert_to_DER_cert(public_ca)
+    # Older installs can upgrade to the current release without the bundled helper.
+    if not wine and os.name == "nt" and not HELPER.exists():
+        if mode == "install":
+            _install_native(der)
+        return any(encoding == "x509_asn" and certificate == der
+                   for certificate, encoding, _ in ssl.enum_certificates("ROOT"))
+
+    binary = helper_binary()
     fingerprint = hashlib.sha256(der).hexdigest().upper()
     with tempfile.TemporaryDirectory(prefix="localbox-root-public-") as folder:
         source = Path(folder) / "root.der"
