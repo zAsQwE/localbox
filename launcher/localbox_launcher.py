@@ -535,6 +535,7 @@ def run_gui():
         if button:
             button.set_enabled(False) if isinstance(button, RoundedButton) else button.configure(state="disabled")
         host = (host or url_var.get()).strip() or "localhost"
+        system_trust = settings.load()["game_trust"]
 
         def finished():
             state["cert_busy"] = False
@@ -545,7 +546,7 @@ def run_gui():
                 pass
 
         def failed(error):
-            message = tr('Не удалось завершить обновление сертификата и установку доверия: {0}', error)
+            message = tr('Не удалось обновить сертификат LocalBox: {0}', error)
             log(message)
             def show():
                 finished()
@@ -554,37 +555,25 @@ def run_gui():
 
         def confirm(plan):
             fingerprint = ":".join(plan.fingerprint[i:i+2] for i in range(0,64,2)) if plan.fingerprint else tr('Будет создан новый локальный CA')
-            if plat.is_linux():
-                prompt = tr('Сервер: {0}\nCA SHA-256: {1}\n\n'
-                            'Сертификат сервера будет обновлён. Доверие нигде не устанавливается: системное хранилище, '
-                            'Steam и браузеры не меняются. Игры берут сертификат из строки запуска Steam '
-                            '(-cafile и SSL_CERT_FILE), скопируйте её на главном экране.\n\nПродолжить?',
-                            plan.host, fingerprint)
-            else:
-                prompt = tr('Сервер: {0}\nCA SHA-256: {1}\n\n'
-                            'CA будет добавлен в доверенные Windows: только там его ищут Windows-версии Jackbox. '
-                            'После этого в Steam достаточно -jbg.config serverUrl=IP. Windows один раз спросит подтверждение. '
-                            'Храни приватный ключ в секрете.\n\n'
-                            'Для работающего сервера используется его настоящий CA. Сверь отпечаток с сервером, особенно при подключении к другу. '
-                            'Файлы игры и hosts не меняются. Закрой игры Jackbox перед продолжением.\n\nПродолжить?',
-                            plan.host, fingerprint)
+            action = (tr('Публичный CA будет добавлен в доверенные сертификаты системы. Сверьте его отпечаток с сервером.')
+                      if system_trust else
+                      tr('Публичный CA будет сохранён в файл для игры. Параметры запуска можно скопировать на главном экране.'))
+            prompt = tr('Сервер: {0}\nCA SHA-256: {1}\n\n{2}\n\nПродолжить?', plan.host, fingerprint, action)
             if not messagebox.askyesno(tr('Сертификат LocalBox'), prompt, icon="warning", default="no", parent=root):
                 finished()
                 return
             def apply():
                 try:
-                    result = cert_trust.renew_and_trust(host, confirmed=True, log=log, plan=plan)
+                    result = cert_trust.renew_and_trust(host, confirmed=True, system_trust=system_trust,
+                                                       log=log, plan=plan)
                 except Exception as error:
                     failed(error)
                     return
-                options = settings.load()
-                options["game_trust"] = True  # keep trust in sync on every server start
-                settings.save(options)
                 def done():
                     finished()
-                    message = (tr('Сертификат готов. SHA-256: {0}\nСкопируйте строку запуска с главного экрана в параметры игры в Steam.', result.fingerprint)
-                               if plat.is_linux() else
-                               tr('CA сервера установлен в Windows. SHA-256: {0}\nЗапусти игру заново с -jbg.config serverUrl, равным IP сервера.', result.fingerprint))
+                    message = (tr('CA сервера добавлен в доверенные сертификаты системы. SHA-256: {0}', result.fingerprint)
+                               if system_trust else
+                               tr('Сертификат готов. SHA-256: {0}\nСкопируйте строку запуска с главного экрана в параметры игры в Steam.', result.fingerprint))
                     messagebox.showinfo(tr('Сертификат LocalBox'), message, parent=root)
                 call_ui(0, done)
             in_thread(apply)
@@ -790,6 +779,7 @@ def run_gui():
         language_var = tk.StringVar(value=LANGUAGES[language()])
         server_url_auto_var = tk.BooleanVar(value=cfg.get("server_url_auto", True))
         server_url_var = tk.StringVar(value=settings.server_host(cfg))
+        game_trust_var = tk.BooleanVar(value=cfg["game_trust"])
         qr_var = tk.BooleanVar(value=cfg.get("qr_overlay", True))
         qr_position_var = tk.StringVar(value=tr(dict(QR_POSITIONS).get(cfg.get("qr_position"), QR_POSITIONS[0][1])))
         auto_start_var = tk.BooleanVar(value=cfg.get("auto_start_full", False))
@@ -947,6 +937,25 @@ def run_gui():
         language_combo.bind("<<ComboboxSelected>>", change_language)
         ttk.Label(card, text=tr("Язык меняется сразу и сохраняется автоматически."),
                   style="Card.TLabel", foreground=MUTED, wraplength=WRAP).pack(anchor="w", pady=(4, 0))
+
+        def change_game_trust():
+            saved = settings.load()
+            previous = saved["game_trust"]
+            if state.get("cert_busy"):
+                game_trust_var.set(previous)
+                return
+            saved["game_trust"] = game_trust_var.get()
+            if not settings.save(saved):
+                game_trust_var.set(previous)
+                settings_feedback.set(tr('Ошибка сохранения.\nПроверьте права на папку launcher.'))
+                return
+            cfg["game_trust"] = saved["game_trust"]
+            refresh_address()
+
+        ttk.Checkbutton(card, text=tr('Добавлять сертификат LocalBox в систему'), variable=game_trust_var,
+                        command=change_game_trust, style="Card.TCheckbutton").pack(anchor="w", pady=(10, 0))
+        ttk.Label(card, text=tr('Снимите галочку, чтобы использовать CA-файл в параметрах запуска Steam.'),
+                  style="Card.TLabel", foreground=MUTED, wraplength=WRAP).pack(anchor="w")
         service_buttons = ttk.Frame(card, style="Card.TFrame")
         service_buttons.pack(anchor="w", pady=(10, 0))
         cert_settings_btn = ttk.Button(service_buttons, text=tr('Обновить сертификат'))

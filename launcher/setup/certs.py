@@ -127,7 +127,10 @@ def localbox_ca_files(certs_dir: Path):
 
 def public_ca_bundle(ca_file, original=None):
     """Game-local roots plus LocalBox's public CA; never a system trust import."""
-    public_ca = Path(ca_file).read_text(encoding="ascii")
+    return _public_ca_bundle(Path(ca_file).read_text(encoding="ascii"), original)
+
+
+def _public_ca_bundle(public_ca, original=None):
     if "PRIVATE KEY" in public_ca:
         raise ValueError(tr('Нужен публичный CA-сертификат, а не приватный ключ.'))
     ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=public_ca)
@@ -145,16 +148,19 @@ def game_bundle_path():
     return plat.certs_dir() / "localbox-ca-bundle.pem"
 
 
-def prepare_game_ca_bundle(log=print):
+def prepare_game_ca_bundle(log=print, *, public_ca=None):
     """Write a public bundle usable by Jackbox's -cafile launch argument."""
     temporary = None
     try:
         target = game_bundle_path()
         if target.is_symlink():
             raise ValueError(tr('Файл доверия игры не должен быть ссылкой.'))
-        data = public_ca_bundle(localbox_ca_files(plat.certs_dir())[0])
+        if public_ca is None:
+            public_ca = localbox_ca_files(target.parent)[0].read_text(encoding="ascii")
+        data = _public_ca_bundle(public_ca)
         if target.is_file() and target.read_bytes() == data:
             return target
+        target.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix=".localbox-bundle-", dir=target.parent)
         temporary = Path(name)
         with os.fdopen(fd, "wb") as output:

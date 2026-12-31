@@ -252,7 +252,7 @@ def install_local_ca(*, confirmed=False, log=print, public_ca=None):
     return fingerprint
 
 
-def renew_and_trust(host, *, confirmed=False, log=print, plan=None):
+def renew_and_trust(host, *, confirmed=False, system_trust=None, log=print, plan=None):
     if not confirmed:
         raise ValueError(tr('Добавление CA в доверенные требует подтверждения пользователя.'))
     from .game_tls import server_address
@@ -261,7 +261,8 @@ def renew_and_trust(host, *, confirmed=False, log=print, plan=None):
         raise ValueError(tr('Адрес сервера изменился после проверки. Повтори настройку сертификата.'))
     data = plan.public_ca
     if plan.renew_local:
-        if not certs.ensure_cert(host, log=log, extra_names=[plat.local_ip()], force=True):
+        name = plan.host.partition(":")[0]
+        if not certs.ensure_cert(name, log=log, extra_names=[plat.local_ip()], force=True):
             raise ValueError(tr('Сертификат не обновлён. Доверие не изменено.'))
         data = certs.localbox_ca_files(plat.certs_dir())[0].read_text(encoding="ascii")
         if plan.fingerprint and _public_data(data) != plan.fingerprint:
@@ -276,11 +277,12 @@ def renew_and_trust(host, *, confirmed=False, log=print, plan=None):
                 if not plan.renew_local or time.monotonic() >= deadline:
                     raise ValueError(tr('Работающий сервер не подтвердил выбранный CA. Доверие не установлено.'))
                 time.sleep(0.5)
-    if plat.is_linux():
-        # Nothing is installed anywhere: games trust the server through the Steam line.
-        fingerprint = _public_data(data)
-        certs.prepare_game_ca_bundle(log)
-        log(tr('Доверие не устанавливается: игры берут сертификат из строки запуска Steam (-cafile и SSL_CERT_FILE).'))
-    else:
+    if system_trust is None:
+        system_trust = not plat.is_linux()
+    if system_trust:
         fingerprint = install_local_ca(confirmed=True, log=log, public_ca=data)
+    else:
+        fingerprint = _public_data(data)
+        if not plan.renew_local and not certs.prepare_game_ca_bundle(log, public_ca=data):
+            raise ValueError(tr('Не удалось подготовить CA-файл для игры.'))
     return Result(fingerprint, host)
