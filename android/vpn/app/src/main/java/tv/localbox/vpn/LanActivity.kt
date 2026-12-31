@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatButton
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.Executors
 
 /** Ordinary app launch and an OS-owned LAN; no game interception. */
@@ -57,19 +58,26 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putBoolean("overlayQr",Settings.canDrawOverlays(this)).apply()
     }
     private val importZip=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null && !locked()) {
-            val source=ClientCatalog.Source.entries.firstOrNull { it.directory==prefs.getString("importDirectory","") } ?: ClientCatalog.active(this)
-            ApkWork.importing=true;feedback.text="Импортирую веб-клиент…";refresh()
-            worker.execute {
-                val result=runCatching {
-                    synchronized(ApkWork) {
-                        val count=ClientImport.install(contentResolver.openInputStream(uri) ?: error("Не удалось открыть ZIP"),ClientCatalog.engine(this),source.directory)
-                        ClientCatalog.activate(this,source);"$count. Клиент готов"
-                    }
+        if (uri != null) importClient { engine ->
+            ClientImport.install(contentResolver.openInputStream(uri) ?: error("Не удалось открыть ZIP"), engine)
+        }
+    }
+    private val importFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) importClient { engine -> ClientImport.installTree(contentResolver, uri, engine) }
+    }
+    private fun importClient(install: (File) -> String) {
+        if (locked()) return
+        ApkWork.importing=true;feedback.text="Импортирую веб-клиент…";refresh()
+        worker.execute {
+            val result=runCatching {
+                synchronized(ApkWork) {
+                    val count = install(ClientCatalog.engine(this))
+                    ClientCatalog.activate(this)
+                    "$count. Клиент готов"
                 }
-                ApkWork.importing=false
-                handler.post { if(!isDestroyed) { feedback.text=result.getOrElse { "Ошибка импорта: ${it.message}" };refresh() } }
             }
+            ApkWork.importing=false
+            handler.post { if(!isDestroyed) { feedback.text=result.getOrElse { "Ошибка импорта: ${it.message}" };refresh() } }
         }
     }
     private val poll=object : Runnable {
@@ -181,11 +189,13 @@ class MainActivity : AppCompatActivity() {
     }
     private fun openSettings() {
         settings?.close()
-        settings=AppSettings(this,{ _,_ -> refresh() },{ source ->
+        settings=AppSettings(this,{ _,_ -> refresh() },{
             if(locked()) feedback.text="Остановите сервер и дождитесь завершения импорта"
-            else { notifyPermission();ContextCompat.startForegroundService(this,Intent(this,ClientDownloadService::class.java).putExtra("source",source.directory)) }
-        },{ source ->
-            if(!locked()) { prefs.edit().putString("importDirectory",source.directory).apply();importZip.launch(arrayOf("application/zip","application/octet-stream","application/x-zip-compressed")) }
+            else { notifyPermission();ContextCompat.startForegroundService(this,Intent(this,ClientDownloadService::class.java)) }
+        },{
+            if(!locked()) importZip.launch(arrayOf("*/*"))
+        },{
+            if(!locked()) importFolder.launch(null)
         },{ overlayPermission.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName"))) }).also { it.open() }
     }
     private fun refresh() {
@@ -208,7 +218,7 @@ class MainActivity : AppCompatActivity() {
         join.text=when { running && !reachable -> "Сеть изменилась. Остановите и заново запустите сервер для нового адреса";joined.isNotEmpty() -> joined;else -> "Адрес появится после запуска сервера" }
         room.text=roomInfo?.let { "Комната ${it.optString("code")} · ${it.optInt("playerCount")}/${it.optInt("maxPlayers")}" } ?: "Ожидаю подключения игры"
         val ready=ClientCatalog.ready(this)
-        client.text=when { ApkWork.importing -> "Импортирую веб-клиент…";ClientDownloadService.active -> ClientDownloadService.status;ready -> "${ClientCatalog.active(this).title} · готов";else -> "Веб-клиент ещё не установлен" }
+        client.text=when { ApkWork.importing -> "Импортирую веб-клиент…";ClientDownloadService.active -> ClientDownloadService.status;ready -> "Веб-клиент готов";else -> "Веб-клиент ещё не установлен" }
         launch.isEnabled=running && !prefs.getString("gamePackage","").isNullOrEmpty()
         player.isEnabled=running && ready;share.isEnabled=reachable && ready
         val visible=reachable && RoomQr.visible(this,roomInfo)

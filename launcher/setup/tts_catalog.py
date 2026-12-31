@@ -8,10 +8,6 @@ import sys
 from . import platform as plat, settings, runtime
 from .i18n import tr
 
-PIPER_LABELS = {"ru_RU-denis-medium": "Денис", "ru_RU-dmitri-medium": "Дмитрий",
-                "ru_RU-irina-medium": "Ирина", "ru_RU-ruslan-medium": "Руслан"}
-
-
 def python_modules(python):
     try:
         result = subprocess.run(
@@ -38,13 +34,13 @@ def installed_voices(cfg=None):
             model = folder / "piper" / (voice + ".onnx")
             config = folder / "piper" / (voice + ".onnx.json")
             try:
-                metadata = json.loads(config.read_text())
+                metadata = json.loads(config.read_text(encoding="utf-8"))
                 ready = (isinstance(metadata, dict) and isinstance(metadata.get("audio"), dict)
                          and isinstance(metadata["audio"].get("sample_rate"), (int, float))
                          and metadata["audio"]["sample_rate"] > 0
                          and isinstance(metadata.get("phoneme_id_map"), dict) and metadata["phoneme_id_map"])
                 if model.is_file() and model.stat().st_size > 0 and ready:
-                    voices.append({"engine": "piper", "voice": voice, "label": "Piper · " + tr(PIPER_LABELS[voice])})
+                    voices.append({"engine": "piper", "voice": voice, "label": "Piper · " + settings.piper_label(voice)})
             except (OSError, ValueError):
                 continue
     espeak = shutil.which("espeak-ng") or shutil.which("espeak")

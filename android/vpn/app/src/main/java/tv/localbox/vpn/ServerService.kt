@@ -42,7 +42,7 @@ class ServerService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, ServerService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         startForeground(2, NotificationCompat.Builder(this, "localbox-server")
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim).setContentTitle("LocalBox")
+            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim).setContentTitle(getString(R.string.app_name))
             .setContentText("Локальная игра на этом телефоне").setContentIntent(open)
             .addAction(android.R.drawable.ic_media_pause, "Остановить", stop).setOngoing(true).build())
         val host = intent.getStringExtra("host") ?: "127.0.0.1"

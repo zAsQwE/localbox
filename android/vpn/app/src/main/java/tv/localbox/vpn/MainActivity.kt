@@ -20,6 +20,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import org.json.JSONObject
 import java.io.File
 import java.net.Inet4Address
@@ -54,16 +55,50 @@ class MainActivity : AppCompatActivity() {
         if (it.resultCode == RESULT_OK && prefs.getBoolean("useVpn",false)) startVpn()
         else feedback.text = "VPN-перенаправление выключено"
     }
-    private val importZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) background("Импортирую веб-клиент…") {
-            val source=ClientCatalog.Source.entries.firstOrNull { it.directory==prefs.getString("importDirectory","") } ?: ClientCatalog.active(this)
-            val result = ClientImport.install(contentResolver.openInputStream(uri) ?: error("Не удалось открыть ZIP"), ClientCatalog.engine(this),source.directory)
-            ClientCatalog.activate(this,source)
+    /** The client cannot be swapped under a running server or download: say so instead of staying silent. */
+    private fun clientImportBlocked(): Boolean {
+        val message=when {
+            ServerService.running || ServerService.busy -> "Остановите сервер перед импортом клиента"
+            ClientDownloadService.active -> "Дождитесь окончания загрузки клиента"
+            importBusy -> "LocalBox сейчас занят другим файлом"
+            else -> null
+        } ?: return false
+        Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+        return true
+    }
+    private val importZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importClientZip(uri) }
+    private fun importClientZip(uri: Uri) {
+        if (clientImportBlocked()) return
+        // No MIME filter: file managers disagree about the type of .zip, so the picker would hide the file.
+        background("Импортирую веб-клиент…") {
+            val result = ClientImport.install(contentResolver.openInputStream(uri) ?: error("Не удалось открыть ZIP"), ClientCatalog.engine(this))
+            ClientCatalog.activate(this)
+            "$result. Веб-клиент готов"
+        }
+    }
+    private val importFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && !clientImportBlocked()) background("Импортирую веб-клиент из папки…") {
+            val result = ClientImport.installTree(contentResolver,uri,ClientCatalog.engine(this))
+            ClientCatalog.activate(this)
             "$result. Веб-клиент готов"
         }
     }
     private val inspectApk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) background("Читаю APK…") {
+            inspectSelection(ApkSelection.document(this,contentResolver.openInputStream(uri) ?: error("Не удалось открыть APK")))
+        }
+    }
+    /** An APK or client ZIP handed over by a file manager or messenger ("Open with", "Share"): any MIME type goes, the content decides. */
+    private fun incomingFile(intent: Intent?) {
+        if (intent == null || importBusy) return
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent,Intent.EXTRA_STREAM,Uri::class.java)
+            else -> null
+        } ?: return
+        val name=contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst()) c.getString(0) else null }
+        if(intent.type?.contains("zip")==true || name?.endsWith(".zip",true)==true) { importClientZip(uri);return }
+        background("Читаю APK…") {
             inspectSelection(ApkSelection.document(this,contentResolver.openInputStream(uri) ?: error("Не удалось открыть APK")))
         }
     }
@@ -97,7 +132,8 @@ class MainActivity : AppCompatActivity() {
             if(joined.isNotEmpty()) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"LocalBox\n$joined"),"Ссылка для игроков"))
         }
         findViewById<Button>(R.id.inspectApk).setOnClickListener {
-            if (!importBusy) inspectApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+            // No MIME filter: file managers disagree about the type of .apk, so the picker would hide the file.
+            if (!importBusy) inspectApk.launch(arrayOf("*/*"))
         }
         findViewById<Button>(R.id.patchInstalled).setOnClickListener { chooseInstalledForPatch() }
         findViewById<Button>(R.id.patchApk).setOnClickListener { createPatch() }
@@ -142,7 +178,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.patchApk).visibility = if (ApkSelection.current(this) != null) View.VISIBLE else View.GONE
         val selected = prefs.getString("gameLabel", "")
         if (!selected.isNullOrEmpty()) findViewById<Button>(R.id.chooseGame).text = selected
+        if (savedInstanceState == null) incomingFile(intent)
     }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent);setIntent(intent);incomingFile(intent) }
 
     override fun onResume() { super.onResume();inForeground=true; handler.post(poll) }
     override fun onPause() { inForeground=false;handler.removeCallbacks(poll); super.onPause() }
@@ -201,7 +240,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.joinUrl).text = joined.ifEmpty { "Адрес появится после запуска" }
         findViewById<TextView>(R.id.roomCode).text = if (room != null) "${room.optString("code")} · ${room.optInt("playerCount")}/${room.optInt("maxPlayers")}" else "Комната ещё не создана"
         val clientReady = ClientCatalog.ready(this)
-        findViewById<TextView>(R.id.clientInfo).text = if(ClientDownloadService.active) ClientDownloadService.status else if (clientReady) "${ClientCatalog.active(this).title} · готов" else "Скачайте клиент в настройках или импортируйте ZIP"
+        findViewById<TextView>(R.id.clientInfo).text = if(ClientDownloadService.active) ClientDownloadService.status else if (clientReady) "Веб-клиент готов" else "Скачайте клиент в настройках или импортируйте ZIP"
         val image = findViewById<ImageView>(R.id.qr)
         val show = running && RoomQr.visible(this,room)
         findViewById<TextView>(R.id.qrUrl).text=joined
@@ -217,15 +256,16 @@ class MainActivity : AppCompatActivity() {
         settingsDialog?.close()
         settingsDialog=AppSettings(this,{ game,web ->
             findViewById<EditText>(R.id.gamePort).setText(game.toString());findViewById<EditText>(R.id.webPort).setText(web.toString());refresh()
-        },{ source ->
+        },{
             if(importBusy || ServerService.running || ServerService.busy) { feedback.text="Остановите сервер перед загрузкой клиента" }
             else if(!ClientDownloadService.active) {
                 if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(this,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                ContextCompat.startForegroundService(this,Intent(this,ClientDownloadService::class.java).putExtra("source",source.directory))
+                ContextCompat.startForegroundService(this,Intent(this,ClientDownloadService::class.java))
             }
-        },{ source ->
-            prefs.edit().putString("importDirectory",source.directory).apply()
-            if(!importBusy && !ClientDownloadService.active && !ServerService.running && !ServerService.busy) importZip.launch(arrayOf("application/zip","application/octet-stream","application/x-zip-compressed"))
+        },{
+            if(!clientImportBlocked()) importZip.launch(arrayOf("*/*"))
+        },{
+            if(!clientImportBlocked()) importFolder.launch(null)
         },{
             overlayPermission.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))
         }).also { it.open() }
@@ -318,7 +358,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val uri=FileProvider.getUriForFile(this,"$packageName.files",result.files.first())
-        try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+        // LocalBox accepts APK files itself ("Open with"), so an implicit intent would offer the copy back to it.
+        val mime="application/vnd.android.package-archive"
+        val system=packageManager.resolveActivity(Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(uri,mime),PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val target=packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime),0).map { it.activityInfo }
+            .filter { it.packageName!=packageName }.sortedBy { it.packageName!=system }.firstOrNull()
+        if(target==null) { feedback.text="Установщик Android не найден. Сохраните APK отдельным файлом";return }
+        try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime).setClassName(target.packageName,target.name)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
         catch(_: android.content.ActivityNotFoundException) { feedback.text="Установщик Android не найден. Сохраните APK отдельным файлом" }
     }

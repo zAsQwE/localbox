@@ -25,7 +25,7 @@ data class ApkSelection(val files: List<File>,val packageName: String,val label:
         fun document(context: Context,input: InputStream): ApkSelection = stage(context) { directory ->
             val base=File(directory,"base.apk")
             input.use { src -> base.outputStream().use { ClientImport.copyLimited(src,it,2L*1024*1024*1024) } }
-            val info=context.packageManager.getPackageArchiveInfo(base.absolutePath,0) ?: error("Это не читаемый APK")
+            val info=context.packageManager.getPackageArchiveInfo(base.absolutePath,0) ?: error("Это не APK игры: Android не смог прочитать манифест. Выберите файл .apk")
             info.applicationInfo?.apply { sourceDir=base.absolutePath;publicSourceDir=base.absolutePath }
             ApkSelection(listOf(base),info.packageName,info.applicationInfo?.loadLabel(context.packageManager)?.toString() ?: info.packageName)
         }

@@ -42,8 +42,11 @@ router.get("/room", (req, res) => res.send({ create: true, server: network.addre
 router.get("/room/:roomId", (req, res) => {
     const room = mgr.get(req.params.roomId);
     if (!room) return res.status(404).send({ success: false, error: "Invalid Room Code" });
+    const existing = room.findByUserId(req.query.userId);
+    const full = room.isFull();
     let joinAs = "player";
-    if (room.isFull() || room.locked) joinAs = room.findByUserId(req.query.userId) ? "player" : (room.audienceEnabled ? "audience" : "full");
+    if ((full && !room.occupiesSeat(existing)) || (room.locked && !existing))
+        joinAs = room.audienceEnabled ? "audience" : "full";
     res.send({
         roomid: room.code, server: network.address(req, state.serverUrl).host, apptag: room.appTag, appid: room.appId,
         numAudience: room.audienceCount, audienceEnabled: room.audienceEnabled, joinAs,

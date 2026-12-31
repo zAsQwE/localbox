@@ -122,18 +122,24 @@ if [ "$noninteractive" = 0 ] && [ -t 0 ]; then
         case "${answer:-1}" in 1) tts=piper; break;; 2) tts=silero; break;; 3) tts=both; break;; 4) tts=espeak; break;; 5) tts=none; break;; esac
     done
     if [ "$tts" = piper ] || [ "$tts" = both ]; then
-        printf '%s\n' "$(localbox_text 'Голоса Piper: [1] Денис [2] Дмитрий [3] Ирина [4] Руслан' 'Piper voices (Russian): [1] Denis [2] Dmitri [3] Irina [4] Ruslan')"
+        printf '%s\n' "$(localbox_text 'Голоса Piper:' 'Piper voices:')"
+        catalog=()
+        while IFS=$'\t' read -r voice ru en; do
+            catalog+=("$voice")
+            printf '[%s] %s\n' "${#catalog[@]}" "$(localbox_text "$ru" "$en")"
+        done < "$LOCALBOX_SOURCE/server/lib/piper-voices.txt"
         while true; do
             read -r -p "$(localbox_text 'Номера через запятую [1]: ' 'Comma-separated numbers [1]: ')" answer
-            IFS=, read -ra numbers <<< "${answer:-1}"
-            selected=(); invalid=0
+            answer="${answer:-1}"
+            [[ "$answer" =~ ^[1-9][0-9]?(,[1-9][0-9]?)*$ ]] || continue
+            IFS=, read -ra numbers <<< "$answer"
+            selected=()
             for number in "${numbers[@]}"; do
-                case "$number" in
-                    1) selected+=(ru_RU-denis-medium);; 2) selected+=(ru_RU-dmitri-medium);;
-                    3) selected+=(ru_RU-irina-medium);; 4) selected+=(ru_RU-ruslan-medium);; *) invalid=1;;
-                esac
+                (( number <= ${#catalog[@]} )) || continue 2
+                selected+=("${catalog[number - 1]}")
             done
-            if [ "$invalid" = 0 ]; then voices="$(IFS=,; echo "${selected[*]}")"; break; fi
+            voices="$(IFS=,; printf '%s' "${selected[*]}")"
+            break
         done
     fi
     read -r -p "$(localbox_text 'Включить Додо Ре Ми? [y/N]: ' 'Enable Dodo Re Mi? [y/N]: ')" answer

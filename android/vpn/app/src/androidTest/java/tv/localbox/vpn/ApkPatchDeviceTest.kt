@@ -51,10 +51,15 @@ class ApkPatchDeviceTest {
         assertEquals(originalHash, ApkPatch.sha256(original.readBytes()))
         ZipFile(original).use { before -> ZipFile(output).use { after ->
             for (entry in before.entries()) {
-                if (entry.name.startsWith("META-INF/") || entry.name in listOf("classes.dex", "AndroidManifest.xml", "assets/config.jet", "assets/games/PartyPack/jbg.config.jet")) continue
+                if (entry.name.startsWith("META-INF/") || entry.name in listOf("classes.dex", "AndroidManifest.xml", "resources.arsc", "assets/config.jet", "assets/games/PartyPack/jbg.config.jet")) continue
                 assertTrue("Unrelated entry changed: ${entry.name}", before.getInputStream(entry).use { it.readBytes() }
                     .contentEquals(after.getInputStream(after.getEntry(entry.name)).use { it.readBytes() }))
             }
+            // The copy keeps its resources: only the package name inside resources.arsc follows the new package.
+            val resourcesBefore=before.getInputStream(before.getEntry("resources.arsc")).use { it.readBytes() }
+            val resourcesAfter=after.getInputStream(after.getEntry("resources.arsc")).use { it.readBytes() }
+            assertEquals(resourcesBefore.size,resourcesAfter.size)
+            assertTrue(String(resourcesAfter,Charsets.UTF_16LE).contains(result.packageName))
             val config = JSONObject(after.getInputStream(after.getEntry("assets/config.jet")).bufferedReader().use { it.readText() })
             assertEquals("127.0.0.1:5557", config.getString("serverUrl"))
         } }

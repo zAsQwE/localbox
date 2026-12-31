@@ -15,8 +15,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
 class AppSettings(private val activity: AppCompatActivity,private val onApply: (Int,Int)->Unit,
-                  private val download: (ClientCatalog.Source)->Unit,private val importZip: (ClientCatalog.Source)->Unit,
-                  private val requestOverlay: ()->Unit) {
+                  private val download: ()->Unit,private val importZip: ()->Unit,
+                  private val importFolder: ()->Unit,private val requestOverlay: ()->Unit) {
     private val prefs=activity.getSharedPreferences("localbox",Context.MODE_PRIVATE)
     private val handler=Handler(Looper.getMainLooper())
     private val body=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(4),dp(20),dp(12)) }
@@ -24,10 +24,6 @@ class AppSettings(private val activity: AppCompatActivity,private val onApply: (
     private val web=EditText(activity).apply { inputType=InputType.TYPE_CLASS_NUMBER;setText(prefs.getInt("webPort",8080).toString());contentDescription="Порт сайта" }
     private val https=CheckBox(activity).apply { text="HTTPS для сайта игроков";isChecked=prefs.getBoolean("httpsEnabled",false) }
     private val secure=EditText(activity).apply { inputType=InputType.TYPE_CLASS_NUMBER;setText(prefs.getInt("httpsPort",8443).toString());contentDescription="Порт HTTPS" }
-    private val clients=Spinner(activity).apply {
-        adapter=ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,ClientCatalog.Source.entries.map { it.title })
-        setSelection(ClientCatalog.active(activity).ordinal)
-    }
     private val status=TextView(activity).apply { setTextColor(Color.rgb(146,155,171)) }
     private val progress=ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal).apply { max=100 }
     private val cancel=Button(activity).apply { text="Отменить загрузку";setOnClickListener {
@@ -39,7 +35,6 @@ class AppSettings(private val activity: AppCompatActivity,private val onApply: (
     private val overlay=CheckBox(activity).apply { text="QR-код поверх игры" }
     private val actions=mutableListOf<Button>()
     private lateinit var dialog: AlertDialog
-    private var previousActive=ClientCatalog.active(activity)
     private var speech: AndroidSpeech?=null
     private var voiceNames=emptyList<String>()
     private val tts=CheckBox(activity).apply { text="Озвучка системными офлайн-голосами";isChecked=prefs.getBoolean("ttsEnabled",true)
@@ -58,11 +53,9 @@ class AppSettings(private val activity: AppCompatActivity,private val onApply: (
             cancel.visibility=if(active) View.VISIBLE else View.GONE
             cancel.isEnabled=!ClientDownloadService.cancelRequested
             val locked=active || ServerService.running || ServerService.busy
-            game.isEnabled=!locked;web.isEnabled=!locked;https.isEnabled=!locked;secure.isEnabled=!locked && https.isChecked;clients.isEnabled=!locked;actions.forEach { it.isEnabled=!locked }
-            val current=ClientCatalog.active(activity)
-            if(previousActive!=current) { clients.setSelection(current.ordinal);previousActive=current }
+            game.isEnabled=!locked;web.isEnabled=!locked;https.isEnabled=!locked;secure.isEnabled=!locked && https.isChecked;actions.forEach { it.isEnabled=!locked }
             status.text=listOfNotNull(
-                "Обычный: ${if(ClientCatalog.ready(activity,ClientCatalog.Source.ENGLISH)) "скачан" else "не скачан"}. Русский: ${if(ClientCatalog.ready(activity,ClientCatalog.Source.RUSSIAN)) "скачан" else "не скачан"}.",
+                if (ClientCatalog.ready(activity)) "Веб-клиент готов" else "Веб-клиент ещё не установлен",
                 ClientDownloadService.status.takeIf { it.isNotEmpty() },
                 "HTTP: ${prefs.getInt("webPort",8080)}. ${if(prefs.getBoolean("httpsEnabled",false)) "HTTPS: ${prefs.getInt("httpsPort",8443)} · сертификат подписан CA LocalBox этого телефона (скачать: /localbox-ca.crt); без доверия к нему браузер покажет предупреждение." else "Чтобы открывать https://, включите HTTPS и используйте отдельный порт."}"
             ).joinToString("\n\n")
@@ -79,12 +72,11 @@ class AppSettings(private val activity: AppCompatActivity,private val onApply: (
         label("Порт игры");body.addView(game)
         label("Порт сайта игроков");body.addView(web)
         body.addView(https);label("Порт HTTPS");body.addView(secure)
-        label("Активный веб-клиент");body.addView(clients)
-        for(source in ClientCatalog.Source.entries) {
-            val button=Button(activity).apply { text=if(source==ClientCatalog.Source.ENGLISH) "Скачать client с GitHub" else "Скачать client-ru из Release";setOnClickListener { download(source) } }
-            actions.add(button);body.addView(button)
-        }
-        val local=Button(activity).apply { text="Импортировать ZIP";setOnClickListener { importZip(ClientCatalog.Source.entries[clients.selectedItemPosition]) } };actions.add(local);body.addView(local)
+        label("Клиенты")
+        label(ClientDownload.REPOSITORY)
+        clientAction("Скачать или обновить с GitHub", download)
+        clientAction("Импортировать ZIP", importZip)
+        clientAction("Импортировать папку клиента", importFolder)
         body.addView(progress);body.addView(cancel);body.addView(status)
         label("Озвучка TTS");body.addView(tts);body.addView(voices);body.addView(preview);body.addView(ttsStatus)
         label("Используются только голоса, уже установленные в Android. Голоса Piper и Silero в APK не входят.")
@@ -98,10 +90,7 @@ class AppSettings(private val activity: AppCompatActivity,private val onApply: (
                 if(error!=null) { Toast.makeText(activity,error,Toast.LENGTH_LONG).show();return@setOnClickListener }
                 val tlsPort=secure.text.toString().toIntOrNull()
                 if(https.isChecked && (Ports.error(g,tlsPort)!=null || tlsPort==w)) { Toast.makeText(activity,"Для HTTPS нужен отдельный разрешённый порт, например 8443",Toast.LENGTH_LONG).show();return@setOnClickListener }
-                val selected=ClientCatalog.Source.entries[clients.selectedItemPosition]
                 if(!ServerService.running && !ServerService.busy && !ClientDownloadService.active) {
-                    if(ClientCatalog.ready(activity,selected)) ClientCatalog.activate(activity,selected)
-                    else if(selected!=ClientCatalog.active(activity)) { Toast.makeText(activity,"Сначала скачайте выбранный клиент",Toast.LENGTH_LONG).show();return@setOnClickListener }
                     prefs.edit().putInt("gamePort",g!!).putInt("webPort",w!!).putBoolean("httpsEnabled",https.isChecked).putInt("httpsPort",tlsPort ?: 8443).apply();onApply(g,w)
                 }
                 dialog.dismiss()
@@ -124,6 +113,11 @@ class AppSettings(private val activity: AppCompatActivity,private val onApply: (
         dialog.show()
     }
     fun close() { if(::dialog.isInitialized) dialog.dismiss() }
+    private fun clientAction(title: String, action: () -> Unit) {
+        val button = Button(activity).apply { text = title; setOnClickListener { action() } }
+        actions.add(button)
+        body.addView(button)
+    }
     private fun label(value: String) { body.addView(TextView(activity).apply { text=value;setTextColor(Color.rgb(146,155,171));setPadding(0,dp(12),0,dp(4)) }) }
     private fun dp(value: Int)=(activity.resources.displayMetrics.density*value).toInt()
 }

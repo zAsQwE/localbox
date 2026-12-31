@@ -19,7 +19,8 @@ from setup.i18n import tr
 from setup.dodo import songs_directory, import_dodo
 from setup.npm import invocation as npm_invocation
 from setup.runtime import python_ca_env
-PIPER_VOICES = ("ru_RU-denis-medium", "ru_RU-dmitri-medium", "ru_RU-irina-medium", "ru_RU-ruslan-medium")
+from setup.settings import PIPER_VOICES
+from setup.tts_preview import piper_sample_text
 ROOT_FILES = ("LICENSE", "README.md", "start-server.sh", "start-server.bat", "setup.sh", "install.bat", "version.json")
 
 
@@ -147,7 +148,7 @@ def tts_install(target, runtime_dir, tts, voices, python=sys.executable, log=pri
             download("https://models.silero.ai/models/tts/ru/v4_ru.pt", model, log, cafile=env.get("SSL_CERT_FILE"))
     if tts in ("piper", "both"):
         # certifi: a fresh Windows lacks the root of Hugging Face, where the voices live.
-        run([str(py), "-m", "pip", "install", "piper-tts>=1.3,<2", "certifi"], log, env=env)
+        run([str(py), "-m", "pip", "install", "piper-tts>=1.5,<2", "certifi"], log, env=env)
         env = python_ca_env(py, env)
         for voice in voices:
             run([str(py), "-m", "piper.download_voices", voice, "--data-dir", str(folder / "piper")], log, env=env)
@@ -162,7 +163,7 @@ def tts_install(target, runtime_dir, tts, voices, python=sys.executable, log=pri
             for voice in voices:
                 sample.unlink(missing_ok=True)
                 run([str(py), "-m", "piper", "-m", voice, "--data-dir", str(folder / "piper"), "-f", str(sample)],
-                    log, env=env, input_text="Привет, это LocalBox.\n")
+                    log, env=env, input_text=piper_sample_text(voice) + "\n")
                 if not sample.exists() or sample.stat().st_size < 100:
                     raise RuntimeError(tr('Piper {0} не создал тестовый звук.', voice))
     return {"tts_engine": "piper" if tts in ("piper", "both") else "silero",

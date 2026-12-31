@@ -16,7 +16,7 @@
 | Движок     | Качество            | Что нужно поставить                          | Разовая загрузка       |
 | ---------- | -------------------- | --------------------------------------------- | ----------------------- |
 | **silero** | Лучшее (нейро)        | `pip install torch numpy`                     | модель ~60 МБ            |
-| **piper**  | Хорошее, легче/быстрее | `pip install piper-tts`                       | голос ~20–60 МБ          |
+| **piper**  | Хорошее, легче/быстрее | `pip install "piper-tts>=1.5,<2"`            | голос ~20–61 МБ          |
 | **espeak** | Робо-голос            | `espeak-ng` (системный пакет, НЕ pip)          | нет                      |
 | **silent** | Без голоса            | ничего не нужно                               | —                        |
 | **auto**   | (по умолчанию)        | пробует silero → piper → espeak → тишина     | —                        |
@@ -78,7 +78,7 @@ pip install torch numpy
 ### Piper (легче и быстрее)
 
 ```
-pip install piper-tts
+python -m pip install "piper-tts>=1.5,<2"
 ```
 
 **Частая ошибка на Windows** — при попытке синтеза:
@@ -98,7 +98,7 @@ Piper использует `onnxruntime` (нативная C++ библиоте�
 3. Если не помогло — переустанови начисто:
    ```
    pip uninstall onnxruntime piper-tts -y
-   pip install --upgrade piper-tts
+   python -m pip install --upgrade "piper-tts>=1.5,<2"
    ```
 4. Если у тебя очень новый Python (3.13+) и под него ещё нет готового wheel'а onnxruntime —
    поставь venv на Python 3.11/3.12 и укажи путь к нему в настройках лаунчера, поле
@@ -128,7 +128,7 @@ pip install torch numpy
 ### Piper
 
 ```sh
-pip install piper-tts
+python -m pip install "piper-tts>=1.5,<2"
 ```
 
 На Linux `onnxruntime` обычно ставится без проблем (нативных DLL-заморочек Windows тут нет).
@@ -158,8 +158,10 @@ Python-библиотеки ставятся в отдельное окруже�
 
 - **Движок** / **Голос** — выпадающие списки в «⚙ Настройки» → «Озвучка».
   - Silero: `eugene` (по умолч.), `baya`, `kseniya`, `xenia`, `aidar`, `random`.
-  - Piper: `ru_RU-denis-medium` (по умолч.), `ru_RU-dmitri-medium`, `ru_RU-irina-medium`,
-    `ru_RU-ruslan-medium`.
+  - Piper, русский: Денис (по умолчанию), Дмитрий, Ирина, Руслан и Наташа (`ru_RU-natasha-medium`).
+  - Piper, английский: Эми (`en_US-amy-medium`) и Джо (`en_US-joe-medium`) с американским произношением,
+    Альба (`en_GB-alba-medium`) с британским.
+  - Кнопка **«Прослушать»** загружает выбранный голос при первом использовании. Для озвучки после загрузки интернет не нужен.
 - **Python для TTS** — пусто = тот же python, которым запущен лаунчер. Укажи путь к python
   из отдельного venv (например, на 3.11/3.12), если основной Python слишком новый и
   ML-библиотеки (torch/onnxruntime) под него не ставятся или падают с DLL/импорт-ошибками.

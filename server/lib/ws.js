@@ -83,13 +83,14 @@ module.exports = function handleConnection(client, code, query) {
 
     const role = query.role;
     if (["host", "player", "moderator", "audience"].indexOf(role) === -1) return reject(2014);
-    if (role !== "host" && !mgr.hostConnected(room)) return reject(2013);
-
+    if (room.gameFinished && role !== "host") return reject(2013);
     const returning = query.id && room.players[query.id];
     const resumed = returning && returning.role === role && query.secret === returning.userId;
     const userId = resumed ? returning.userId : (query["user-id"] || u.makeToken());
     const existing = role === "audience" ? null : room.findByUserId(userId);
     if (role !== "host" && existing && existing.role !== role) return reject(2023);
+    if (role !== "host" && !mgr.hostConnected(room) &&
+        !(mgr.hostReconnecting(room) && existing && !existing.released)) return reject(2013);
     client.userId = userId;
     client.role = role;
 
@@ -97,12 +98,11 @@ module.exports = function handleConnection(client, code, query) {
         if (query["host-token"] !== room.token) return reject(1002);
         client.isHost = true;
     } else if (role === "player") {
-        const reconnect = !!room.findByUserId(userId);
         if (!query.name) return reject(2019);
         if (room.banned.indexOf(userId) !== -1) return reject(2023);
         if (room.password && query.password !== room.password && !resumed) return reject(2023);
-        if (room.locked && !reconnect) return reject(2009);
-        if (room.isFull() && !reconnect) return reject(2010);
+        if (room.locked && !existing) return reject(2009);
+        if (room.isFull() && !room.occupiesSeat(existing)) return reject(2010);
     } else if (role === "moderator") {
         if (!room.moderatorPassword || (query.password !== room.moderatorPassword && !resumed)) return reject(2023);
         if (room.banned.includes(userId)) return reject(2023);
@@ -126,7 +126,7 @@ module.exports = function handleConnection(client, code, query) {
 
     client.on("close", (code, reason) => {
         console.log("[ws] " + (client.role || "?") + " закрыл соединение (code " + code + (reason && reason.length ? ", " + reason.toString().slice(0, 80) : "") + ")");
-        room.disconnect(client);
+        room.disconnect(client, code === 4000 || reason?.toString() === "localbox-leave");
     });
 };
 
@@ -155,6 +155,7 @@ function dispatch(client, msg) {
         case "room/unlock":
             if (!client.isHost) return client.sendError(msg.seq, 2023);
             room.locked = false;
+            room.reopenLobby();
             room.sendToAll({ opcode: "room/unlock", result: {} });
             break;
         case "room/set-password":
@@ -172,8 +173,8 @@ function dispatch(client, msg) {
         }
         case "room/exit":
             if (!client.isHost) return client.sendError(msg.seq, 2023);
-            client.sendEcast({ opcode: "room/exit", result: { cause: 5 } }, msg.seq);
-            try { client.close(1000); } catch {}
+            client.sendOk(msg.seq);
+            room.close("host-closed");
             return;
         case "room/get-audience":
             if (!client.isHost) return client.sendError(msg.seq, 2023);
@@ -227,14 +228,13 @@ function dispatch(client, msg) {
         }
         case "game/started":
             if (!client.isHost) return client.sendError(msg.seq, 2023);
+            room.reopenLobby();
             room.gameStarted = true;
-            room.gameFinished = false;
             room.startSpeechSession();
             break;
         case "game/ended":
             if (!client.isHost) return client.sendError(msg.seq, 2023);
-            room.gameFinished = true;
-            room.endSpeechSession();
+            room.finishGame();
             break;
         case "game/metric": case "text/filter":
             if (!client.isHost) return client.sendError(msg.seq, 2023);

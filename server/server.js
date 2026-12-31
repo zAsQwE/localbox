@@ -15,6 +15,7 @@ const { WebSocketServer } = require("ws");
 const mgr = require("./lib/room.js");
 const handleConnection = require("./lib/ws.js");
 const handleBlobcast = require("./lib/blobcast-ws.js");
+const keepSocket = require("./lib/socket-keepalive.js");
 const blobcastRouter = require("./lib/blobcast.js");
 const state = require("./lib/state.js");
 const tts = require("./lib/tts.js");
@@ -107,7 +108,7 @@ app.use((req, res, next) => {
 require("./lib/images.js").mount(app);
 require("./lib/image-cdn.js").mount(app);
 require("./lib/client-updates.js").mount(app);
-require("./lib/controller.js").mount(app, mgr);
+require("./lib/controller.js").mount(app, mgr, { defaultRoomCode: ROOM_CODE });
 
 // POST /api/v2/rooms — создать комнату.
 function disabledGame(req, res, tag, id) {
@@ -311,6 +312,7 @@ function onUpgrade(request, socket, head) {
         wss.handleUpgrade(request, socket, head, (client) => {
             client.localboxAddress = network.address(request, serverUrl);
             handleBlobcast(client);
+            keepSocket(client);
         });
         return;
     }
@@ -322,6 +324,7 @@ function onUpgrade(request, socket, head) {
     wss.handleUpgrade(request, socket, head, (client) => {
         client.localboxAddress = network.address(request, serverUrl);
         handleConnection(client, code, query);
+        if (client.room) keepSocket(client);
     });
 }
 

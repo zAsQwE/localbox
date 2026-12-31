@@ -16,14 +16,12 @@ import java.util.zip.*
 import javax.net.ssl.*
 
 class ClientFlowDeviceTest {
-    @Test fun testRealGitHubArchivePlans() {
-        val en=ClientDownload.plan(ClientCatalog.Source.ENGLISH)
-        assertTrue(en.url.startsWith("https://codeload.github.com/DdejjCAT/jackbox.tv/zip/"))
-        assertEquals(40,en.revision.length)
-        val ru=ClientDownload.plan(ClientCatalog.Source.RUSSIAN)
-        assertTrue(ru.url.endsWith("/client-ru.zip"));assertTrue(ru.size>0);assertEquals(64,ru.sha256!!.length)
+    @Test fun testRealGitHubArchivePlan() {
+        val plan = ClientDownload.plan()
+        assertEquals(40, plan.revision.length)
+        assertEquals("https://codeload.github.com/zAsQwE/localbox-controller/zip/${plan.revision}", plan.url)
     }
-    @Test fun testBothClientsHttpPlayerHttpsAndQrDismissal() {
+    @Test fun testClientMigrationHttpPlayerHttpsAndQrDismissal() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         val engine=ClientCatalog.engine(context)
@@ -35,13 +33,18 @@ class ClientFlowDeviceTest {
         }
         ClientImport.install(zip(),engine,"client",requireMain=true)
         ClientImport.install(zip(),engine,"client-ru",requireMain=true)
-        ClientCatalog.activate(context,ClientCatalog.Source.RUSSIAN)
-        assertTrue(ClientCatalog.ready(context,ClientCatalog.Source.ENGLISH))
+        val selection = File(engine, "client-choice.txt").apply { writeText("client-ru") }
+        assertTrue(ClientCatalog.ready(context))
+        ClientCatalog.activate(context)
+        assertEquals("client", selection.readText())
+        assertTrue(File(engine, "client-ru/index.html").isFile)
+        assertTrue(ClientCatalog.ready(context))
         val prefs=context.getSharedPreferences("localbox",0)
         prefs.edit().putInt("gamePort",5557).putInt("webPort",8080).putInt("httpsPort",8443).putBoolean("httpsEnabled",true).putBoolean("showQr",true).remove("dismissedQr").commit()
         File(engine,"web-tls.json").writeText("""{"enabled":true,"port":8443}""")
         context.assets.open("games.json").use { input -> File(engine,"games.json").outputStream().use { input.copyTo(it) } }
-        NativeServer.load();assertNull(NativeServer.start(engine.absolutePath,"127.0.0.1",5557,8080));ServerService.running=true
+        val advertisedHost = if (BuildConfig.LAN_ONLY) requireNotNull(LanNetwork.host(context)) else "127.0.0.1"
+        NativeServer.load();assertNull(NativeServer.start(engine.absolutePath,advertisedHost,5557,8080));ServerService.running=true
         var player: PlayerActivity?=null
         var host: Socket?=null
         try {
@@ -56,7 +59,7 @@ class ClientFlowDeviceTest {
             while(room==null && System.currentTimeMillis()<deadline) { Thread.sleep(50);room=RoomQr.room() }
             assertTrue(RoomQr.visible(context,room));RoomQr.dismiss(context,room!!);assertFalse(RoomQr.visible(context,room))
             prefs.edit().remove("dismissedQr").commit();assertTrue(RoomQr.visible(context,room))
-            assertTrue(room.getString("joinUrl").startsWith("https://127.0.0.1:8443/"))
+            assertTrue(room.getString("joinUrl").startsWith("https://$advertisedHost:8443/"))
             assertEquals(480,RoomQr.bitmap(room.getString("joinUrl")).width)
             val trust=KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null);setCertificateEntry("fixture",File(engine,"tls/server-cert.pem").inputStream().use { CertificateFactory.getInstance("X.509").generateCertificate(it) }) }
             val tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trust) }
@@ -73,7 +76,7 @@ class ClientFlowDeviceTest {
                 assertTrue(latch.await(3,TimeUnit.SECONDS));if(!text.contains("LOCALBOX_HTTP_OK")) Thread.sleep(150)
             }
             assertTrue(text,text.contains("LOCALBOX_HTTP_OK http:"))
-            android.util.Log.i("LocalBoxClientTest","PASS: EN+RU imports, selected client, HTTP WebView fetch, real HTTPS with own certificate, QR dismissal")
+            android.util.Log.i("LocalBoxClientTest","PASS: client migration, HTTP WebView fetch, real HTTPS with own certificate, QR dismissal")
         } finally {
             player?.let { p -> instrumentation.runOnMainSync { p.finish() } }
             host?.close();ServerService.running=false;NativeServer.stop()

@@ -5,11 +5,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
 
 class ClientDownloadService : Service() {
     companion object {
@@ -28,8 +28,6 @@ class ClientDownloadService : Service() {
         if(intent?.action==CANCEL) { if(!active) { stopSelf();return START_NOT_STICKY };cancelRequested=true;cancelled.set(true);status="Останавливаю загрузку…";return START_NOT_STICKY }
         if(active) return START_NOT_STICKY
         if(ServerService.running || ServerService.busy) { status="Остановите сервер перед заменой клиента";stopSelf();return START_NOT_STICKY }
-        val source=ClientCatalog.Source.entries.firstOrNull { it.directory==intent?.getStringExtra("source") }
-            ?: run { stopSelf();return START_NOT_STICKY }
         active=true;cancelRequested=false;cancelled.set(false);status="Проверяю GitHub…";percent=-1
         if(Build.VERSION.SDK_INT>=26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("localbox-client","Загрузка клиента",NotificationManager.IMPORTANCE_LOW))
         startForeground(3,notification())
@@ -37,26 +35,26 @@ class ClientDownloadService : Service() {
             val file=File(cacheDir,"client-download.zip.part")
             try {
                 synchronized(ApkWork) {
-                    val plan=ClientDownload.plan(source)
+                    val plan=ClientDownload.plan()
                     ClientDownload.checkCancelled { cancelled.get() }
-                    ClientDownload.verifyPlan(plan)
-                    require(cacheDir.usableSpace>plan.size+128L*1024*1024) { "Недостаточно места для скачивания клиента" }
-                    val target=File(ClientCatalog.engine(this),source.directory)
-                    val marker=File(target,".localbox-source.json")
-                    val existing=try { JSONObject(marker.readText()).optString("revision") } catch(_: Exception) { "" }
-                    if(existing==plan.revision && ClientCatalog.ready(this,source)) {
-                        ClientCatalog.activate(this,source);report("Последняя версия клиента уже установлена")
+                    val engine = ClientCatalog.engine(this)
+                    val existing = ClientDownload.installedRevision(File(engine, ClientCatalog.DIRECTORY))
+                    if (existing == plan.revision) {
+                        ClientCatalog.activate(this)
+                        report("Последняя версия клиента уже установлена (${plan.revision.take(7)})")
                     } else {
-                        report("Скачиваю ${source.title}…")
+                        report("Скачиваю LocalBox Controller…")
                         ClientDownload.download(plan,file,{cancelled.get()}) { size,total ->
                             percent=if(total>0) (size*100/total).toInt() else -1
-                            report("${source.title}: ${if(percent>=0) "$percent% · " else ""}${size/(1024*1024)} МБ")
+                            report("LocalBox Controller: ${if(percent>=0) "$percent% · " else ""}${size/(1024*1024)} МБ")
                         }
                         percent=-1;report("Распаковываю клиент…")
-                        ClientImport.install(file.inputStream(),ClientCatalog.engine(this),source.directory,{cancelled.get()},{report(it)},true)
-                        marker.writeText(JSONObject().put("revision",plan.revision).put("url",plan.url).toString())
-                        ClientCatalog.activate(this,source)
-                        report("${source.title} установлен и выбран")
+                        // Validate the ZIP directory even when GitHub omits Content-Length.
+                        ZipFile(file).use { require(it.size() > 0) { "Архив клиента пуст" } }
+                        ClientImport.install(file.inputStream(), engine, cancelled = { cancelled.get() }, progress = ::report, revision = plan.revision)
+                        ClientCatalog.activate(this)
+                        val action = if (existing == null) "установлен" else "обновлён"
+                        report("LocalBox Controller $action (${plan.revision.take(7)})")
                     }
                 }
             } catch(_: CancellationException) { report("Загрузка отменена. Прежний клиент сохранён") }

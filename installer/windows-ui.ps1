@@ -176,10 +176,7 @@ public static class LocalBoxWindowTheme {
           <ComboBoxItem Content="Piper — нейроголоса" Tag="piper"/><ComboBoxItem Content="Silero — русские нейроголоса" Tag="silero"/>
           <ComboBoxItem Content="Piper + Silero" Tag="both"/><ComboBoxItem Content="Без озвучки" Tag="none"/>
         </ComboBox>
-        <UniformGrid x:Name="Voices" Columns="2" Margin="0,8,0,0">
-          <CheckBox x:Name="Denis" Content="Денис" Tag="ru_RU-denis-medium" IsChecked="True"/>
-          <CheckBox x:Name="Dmitri" Content="Дмитрий" Tag="ru_RU-dmitri-medium"/><CheckBox x:Name="Irina" Content="Ирина" Tag="ru_RU-irina-medium"/><CheckBox x:Name="Ruslan" Content="Руслан" Tag="ru_RU-ruslan-medium"/>
-        </UniformGrid>
+        <UniformGrid x:Name="Voices" Columns="2" Margin="0,8,0,0"/>
         <TextBlock x:Name="TtsHint" Text="Скачаются только отмеченные голоса." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
         <TextBlock Text="Сертификат LocalBox" FontWeight="SemiBold" Margin="0,12,0,4"/>
         <RadioButton x:Name="GameOnly" Style="{StaticResource CertificateModeRadio}" GroupName="CertificateMode" Content="Только для игры (CA-файл)" IsChecked="True" Foreground="{DynamicResource Fg}" Margin="0,3,0,4"/>
@@ -236,6 +233,14 @@ function Fit-SetupScreen {
 }
 $ui = @{}
 foreach ($name in @('Language','Settings','AppPath','AppBrowse','RuntimePath','RuntimeBrowse','Tts','Voices','TtsHint','Dodo','GamePath','GameBrowse','Tmp3','Tmp3Path','Tmp3Browse','Cheat','CheatPath','CheatBrowse','Trust','GameOnly','Details','Log','Progress','Download','Status')) { $ui[$name] = $window.FindName($name) }
+$piperVoices = @{}
+foreach ($voice in Get-LocalBoxPiperVoices) {
+    $piperVoices[$voice.Id] = $voice
+    $check = New-Object Windows.Controls.CheckBox
+    $check.Tag = $voice.Id
+    $check.IsChecked = $voice.Id -eq 'ru_RU-denis-medium'
+    [void]$ui.Voices.Children.Add($check)
+}
 $logWindow = New-Object Windows.Window
 $logWindow.Title = (T 'LocalBox — журнал установки')
 $logWindow.Width = [Math]::Min(760, $area.Width - 24)
@@ -347,6 +352,7 @@ function Apply-SetupLanguage {
     if ($script:running -or $script:installed) { return }
     Set-LocalBoxLanguage ([string]$ui.Language.SelectedItem.Tag)
     foreach ($entry in $script:localizedControls) { $entry.Control.($entry.Property) = T $entry.Message }
+    foreach ($check in $ui.Voices.Children) { $check.Content = $piperVoices[$check.Tag].($env:LOCALBOX_LANGUAGE) }
     $logWindow.Title = T 'LocalBox — журнал установки'
     Update-Options
 }

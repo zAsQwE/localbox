@@ -26,7 +26,7 @@ Internet is only needed during installation — after that everything works offl
 | Component | What it is | License | Source |
 | --- | --- | --- | --- |
 | Silero | Neural voices, the v4_ru model (~60 MB) | CC BY-NC-SA 4.0 (non-commercial) | `models.silero.ai`, [torch](https://download.pytorch.org/whl/cpu) — BSD-3 |
-| Piper | Light Russian voices (denis, dmitri, irina, ruslan) | MIT | pip `piper-tts`, voices from Hugging Face |
+| Piper | Lightweight Russian and English speech | GPL-3.0, voice licenses in the model cards | pip `piper-tts`, [voice catalog](https://huggingface.co/rhasspy/piper-voices) |
 | espeak-ng | Robotic voice | GPL-3.0 | [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases) |
 
 ## Certificates and Windows dependencies

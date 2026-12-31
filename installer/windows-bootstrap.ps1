@@ -11,6 +11,7 @@ $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 if (-not $Root) { $Root = Split-Path $PSScriptRoot -Parent }
 $Root = [IO.Path]::GetFullPath($Root)
+$piperVoices = @(Get-LocalBoxPiperVoices)
 $options = @{language = $env:LOCALBOX_LANGUAGE; runtime = (Join-Path $Root 'runtime'); tts = 'piper'; voices = 'ru_RU-denis-medium'; game = ''; tmp3_game = ''; cheat_content = $null; dodo = '0'}
 if ($OptionsFile) {
     foreach ($line in Get-Content -LiteralPath $OptionsFile) {
@@ -48,7 +49,7 @@ if ($Cli) {
     }
     if ($options.language -and $options.language -notin @('ru', 'en')) { Write-Host 'Language must be ru or en'; exit 2 }
     if ($options.tts -notin @('piper', 'silero', 'both', 'none')) { Write-Host (T 'TTS для Windows: piper, silero, both или none.'); exit 2 }
-    $known = @('ru_RU-denis-medium', 'ru_RU-dmitri-medium', 'ru_RU-irina-medium', 'ru_RU-ruslan-medium')
+    $known = $piperVoices.Id
     if ($options.tts -in @('piper', 'both') -and (@($options.voices.Split(',') | Where-Object { $_ -notin $known }).Count -gt 0)) {
         Write-Host (T 'Голоса Piper: {0}' -Values @(($known -join ', '))); exit 2
     }
@@ -64,10 +65,14 @@ if ($Prompt) {
     if (-not $answer) { $answer = '1' }
     $options.tts = @('piper', 'silero', 'both', 'none')[[int]$answer - 1]
     if ($options.tts -in @('piper', 'both')) {
-        do { $answer = Read-Host (T 'Piper: 1 Денис, 2 Дмитрий, 3 Ирина, 4 Руслан. Номера через запятую [1]') } while ($answer -and $answer -notmatch '^[1-4](,[1-4])*$')
+        $voiceNumbers = @(for ($i = 0; $i -lt $piperVoices.Count; $i++) {
+            $number = $i + 1
+            Write-Host ('[{0}] {1}' -f $number, $piperVoices[$i].($env:LOCALBOX_LANGUAGE))
+            [string]$number
+        })
+        do { $answer = Read-Host (T 'Номера через запятую [1]') } while ($answer -and @($answer.Split(',') | Where-Object { $_ -notin $voiceNumbers }).Count)
         if (-not $answer) { $answer = '1' }
-        $catalog = @('ru_RU-denis-medium', 'ru_RU-dmitri-medium', 'ru_RU-irina-medium', 'ru_RU-ruslan-medium')
-        $options.voices = (($answer.Split(',') | ForEach-Object { $catalog[[int]$_ - 1] }) -join ',')
+        $options.voices = (($answer.Split(',') | ForEach-Object { $piperVoices[[int]$_ - 1].Id }) -join ',')
     }
     $options.game = Read-Host (T 'Папка Jackbox Party Pack 10 (Enter — без поддержки Додо Ре Ми)')
     if ($options.game) { $options.dodo = '1' }

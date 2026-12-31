@@ -145,6 +145,9 @@ func rootHandler(w http.ResponseWriter, req *http.Request) {
 	if servePublicCA(w, req) {
 		return
 	}
+	if serveController(w, req) {
+		return
+	}
 	if (path == "/localbox/status" || path == "/localbox/health") && req.Method == "GET" {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -319,6 +322,7 @@ func loadConfig(baseDir string) serverConfig {
 }
 
 func loadGames(baseDir string) {
+	controller = loadController(clientDir)
 	path := filepath.Join(baseDir, "games.json")
 	if os.Getenv("LOCALBOX_GAMES") != "" {
 		path = os.Getenv("LOCALBOX_GAMES")

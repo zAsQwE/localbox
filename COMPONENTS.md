@@ -26,7 +26,7 @@
 | Компонент | Что это | Лицензия | Источник |
 | --- | --- | --- | --- |
 | Silero | Нейро-голоса, модель v4_ru (~60 МБ) | CC BY-NC-SA 4.0 (некоммерческая) | `models.silero.ai`, [torch](https://download.pytorch.org/whl/cpu) — BSD-3 |
-| Piper | Лёгкие русские голоса (denis, dmitri, irina, ruslan) | MIT | pip `piper-tts`, голоса — Hugging Face |
+| Piper | Лёгкая озвучка на русском и английском | GPL-3.0, лицензии голосов указаны в карточках моделей | pip `piper-tts`, [каталог голосов](https://huggingface.co/rhasspy/piper-voices) |
 | espeak-ng | Робо-голос | GPL-3.0 | [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases) |
 
 ## Сертификаты и зависимости Windows

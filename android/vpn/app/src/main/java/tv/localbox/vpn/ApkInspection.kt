@@ -14,6 +14,15 @@ object ApkInspection {
             else -> "Java или нативный движок"
         }
         val abis=entries.filter { it.startsWith("lib/") && it.endsWith(".so") }.map { it.split('/')[1] }.distinct().joinToString().ifEmpty { "Java" }
-        return "${source.label}\nПакет: ${source.packageName}\nВерсия: ${info.versionName}\nДвижок: $engine\nАрхитектуры: $abis\nФайлов APK: ${source.files.size}\n\n${analysis.reason}"
+        val client=when {
+            analysis.ecast -> "Ecast (JNIecastManager + JNIUrlQueueManager)"
+            analysis.blobcast -> "Blobcast (BlobCastClient, Socket.IO, порты 38202/38203)"
+            analysis.supported -> "адреса Ecast/Blobcast в Java-коде"
+            else -> "не распознан"
+        }
+        val servers=ApkPatch.configServers(source.files)
+        val settings=if(servers.isEmpty()) "" else "\nАдреса сервера в настройках игры (заменяются на 127.0.0.1:<порт> вместе с HTTPS/WSS):\n"+
+            servers.entries.joinToString("\n") { (name,values) -> "  $name → ${values.joinToString { it.second }}" }
+        return "${source.label}\nПакет: ${source.packageName}\nВерсия: ${info.versionName}\nДвижок: $engine\nАрхитектуры: $abis\nФайлов APK: ${source.files.size}\n\nСетевой клиент: $client$settings\n\n${analysis.reason}"
     }
 }

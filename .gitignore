@@ -69,6 +69,8 @@ localbox-update.zip
 client-ru.zip
 SHA256SUMS
 LocalBox-android-*.apk
+# Личные APK игр (проверка патчера) — не публикуются
+/*.apk
 /.build-tools/
 /launcher/update-state.json
 
@@ -94,6 +96,10 @@ LocalBox-android-*.apk
 
 # Локальная C++-версия и её workflow — не публикуются
 /localboxcpp/
+/localboxcpp.zip
 /.github/workflows/localboxcpp.yml
 
 /.localbox-client-*/
+
+# Локальная версия для Nintendo Switch
+/switch/

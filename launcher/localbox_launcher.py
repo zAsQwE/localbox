@@ -1053,16 +1053,23 @@ def run_gui():
                      values=settings.TTS_ENGINES).grid(row=2, column=0, columnspan=4, sticky="ew")
         ttk.Label(card2, text=tr('Голос'), style="Card.TLabel").grid(
             row=3, column=0, columnspan=4, sticky="w", pady=(10, 5))
-        voice_cb = ttk.Combobox(card2, textvariable=voice_var, state="readonly", width=18,
-                                values=settings.voices_for(tts_var.get()))
+        voice_cb = ttk.Combobox(card2, state="readonly", width=18)
         voice_cb.grid(row=4, column=0, columnspan=3, sticky="ew")
 
         def on_engine_change(*_):
-            vs = settings.voices_for(tts_var.get())
-            voice_cb.configure(values=vs)
-            if voice_var.get() not in vs:
-                voice_var.set(vs[0])
+            engine = tts_var.get()
+            voices = settings.voices_for(engine)
+            voice_cb.configure(values=[settings.piper_label(voice) for voice in voices] if engine == "piper" else voices)
+            if voice_var.get() not in voices:
+                voice_var.set(voices[0])
+            voice_cb.current(voices.index(voice_var.get()))
+
+        def on_voice_change(_):
+            voice_var.set(settings.voices_for(tts_var.get())[voice_cb.current()])
+
         tts_var.trace_add("write", on_engine_change)
+        voice_cb.bind("<<ComboboxSelected>>", on_voice_change)
+        on_engine_change()
 
         listen_btn = ttk.Button(card2, text=tr('▶ Прослушать'))
         listen_btn.grid(row=4, column=3, sticky="e", padx=(8, 0))

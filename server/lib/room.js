@@ -11,15 +11,21 @@ const ttsPrewarm = require("./tts-prewarm.js");
 const images = require("./images.js");
 const presenceEvents = new (require("node:events").EventEmitter)();
 presenceEvents.setMaxListeners(0);
-function emitPresence(room) { presenceEvents.emit("room:" + room.code); }
+function emitPresence(room) { presenceEvents.emit("room:" + room.code, room); }
 function hostConnected(room) {
     return !!room && !room.closed && room.host?.connected === true && room.host.client?.readyState === 1;
 }
+function hostReconnecting(room) {
+    return !!room && !room.closed && !!room.host?.reconnectTimer;
+}
 
-// Сколько комната ждёт возврата хоста после падения его сокета, прежде чем закрыться.
-// Игры на socket.io 0.9 (Blobcast) при переподключении закрывают старый сокет и открывают
-// новый — без этого окна комната погибала в момент переподключения хоста.
-const HOST_GRACE_MS = 30000;
+const RECONNECT_GRACE_MS = 20000;
+const BLOBCAST_HOST_GRACE_MS = 30000;
+const RECONNECT_MESSAGES = new Set([
+    "client/send", "echo", "object/echo", "text/echo", "room/lock", "room/unlock", "artifact", "client/kicked", "client/disconnected",
+]);
+const MAX_PENDING_MESSAGES = 32;
+const MAX_PENDING_BYTES = 64 * 1024;
 
 // Хук админ-панели (устанавливается из server.js: mgr.setAdminHook). Событие: {t:"entity"|"drop"|"players", ...}.
 let adminHook = null;
@@ -55,6 +61,7 @@ class Room {
         this.locked = false;
         this.gameStarted = false;
         this.gameFinished = false;
+        this.webSessionId = u.makeToken();
         this.audienceEnabled = !!params.audienceEnabled;
         this.password = params.password || null;
         this.moderatorPassword = params.moderatorPassword || null;
@@ -75,7 +82,8 @@ class Room {
         this._audiencePush = Object.create(null);
         this.blobcast = false;     // true, если хост — старая игра (Blobcast): игрокам нужен bc:customer
         this.muted = new Set();    // profileId заглушённых игроков (админ-мьют) — их правки игнорируются
-        this._hostGrace = null;    // таймер ожидания возврата хоста после падения его сокета
+        this.reconnectGraceMs = RECONNECT_GRACE_MS;
+        this.blobcastHostGraceMs = BLOBCAST_HOST_GRACE_MS;
     }
 
     nextPc() { return this.pc++; }
@@ -84,9 +92,10 @@ class Room {
     newProfileId() { return this.nextProfileId++; }
 
     playerCount() {
-        return Object.values(this.players).filter((p) => p.role === "player").length;
+        return Object.values(this.players).filter((p) => this.occupiesSeat(p)).length;
     }
     isFull() { return this.playerCount() >= this.maxPlayers; }
+    occupiesSeat(player) { return player?.role === "player" && !player.released; }
 
     findByUserId(userId) {
         if (userId == null) return null;
@@ -100,8 +109,10 @@ class Room {
 
     // ---- отправка ----
     _clientOf(profileId) {
-        if (this.host && this.host.profileId === profileId) return this.host.client;
-        return this.players[profileId] ? this.players[profileId].client : null;
+        return this._profileOf(profileId)?.client || null;
+    }
+    _profileOf(profileId) {
+        return this.host?.profileId === profileId ? this.host : this.players[profileId];
     }
     _userIdOf(profileId) {
         if (this.host && this.host.profileId === profileId) return this.host.userId;
@@ -109,10 +120,27 @@ class Room {
     }
     // ctxUserId — необязательный userId для перевода в Blobcast (по умолчанию = userId получателя).
     sendTo(profileId, msg, re, ctxUserId) {
+        const profile = this._profileOf(profileId);
+        if (profile?.reconnectTimer) {
+            // Состояние сущностей уже приходит в client/welcome. Здесь сохраняются разовые события.
+            if (RECONNECT_MESSAGES.has(msg.opcode)) {
+                const serialized = JSON.stringify({ msg, ctxUserId });
+                if (Buffer.byteLength(serialized) <= MAX_PENDING_BYTES) {
+                    const pending = profile.pending ??= [];
+                    if (pending.length === MAX_PENDING_MESSAGES) pending.shift();
+                    pending.push(serialized);
+                }
+            }
+            return;
+        }
         ttsPrewarm.forwarded(this, profileId, msg);
-        const c = this._clientOf(profileId);
+        const c = profile?.client;
         if (!c || c.readyState !== 1) return;
         if (c.server === "blobcast") {
+            if (c.isHost && msg.opcode === "client/welcome") {
+                c.sendBlob({ type: "Result", action: "CreateRoom", success: true, roomId: this.code });
+                return;
+            }
             const ev = translate(msg, this.code, ctxUserId !== undefined ? ctxUserId : this._userIdOf(profileId), this.hostUserId);
             if (ev && Object.keys(ev).length) c.sendBlob(ev);
         } else {
@@ -156,7 +184,10 @@ class Room {
         const e = this.entities[key];
         if (!e) return;
         const msg = { opcode: e.type, result: this.getBody(key) };
-        if (!notifyHost && ["room", "bc:room"].includes(key) && e.val?.gameFinished === true) this.gameFinished = true;
+        if (!notifyHost && ["room", "bc:room"].includes(key)) {
+            if (e.val?.gameFinished === true || ["PostGame", "GameOver"].includes(e.val?.state)) this.finishGame();
+            else if (!this.locked && e.val?.state === "Lobby") this.reopenLobby();
+        }
         ttsPrewarm.entity(this, key, e.val, e.from);
         emitAdmin(this.code, { t: "entity", type: e.type, body: msg.result });   // God view: любая правка сущности
         if (notifyHost) this.sendToHost(msg);
@@ -247,11 +278,14 @@ class Room {
         const p = this.players[profileId];
         if (!p) return false;
         if (ban && p.userId && this.banned.indexOf(p.userId) === -1) this.banned.push(p.userId);
-        try { this.sendTo(profileId, { opcode: "room/exit", result: { cause: ban ? 4 : 5 } }); } catch { /* ignore */ }
+        clearTimeout(p.reconnectTimer);
+        p.reconnectTimer = null;
+        p.pending = null;
+        try { this.sendTo(profileId, { opcode: "room/exit", result: { cause: ban ? 4 : 5, localboxReason: "kicked" } }); } catch { /* ignore */ }
         delete this.players[profileId];
         try { if (p.client) p.client.close(1000); } catch { /* ignore */ }
-        this.sendToHost({ opcode: "client/kicked", result: { id: profileId, role: p.role, reason, banned: !!ban } });
-        this.sendToHost({ opcode: "client/disconnected", result: { id: profileId, role: p.role } });
+        if (!this.blobcast) this.sendToHost({ opcode: "client/kicked", result: { id: profileId, role: p.role, reason, banned: !!ban } });
+        this.announceDeparture(p, true);
         this.muted.delete(profileId);
         emitAdmin(this.code, { t: "players" });
         return true;
@@ -294,10 +328,15 @@ class Room {
     // ---- подключение / отключение ----
     // Возвращает welcome-объект (или null при неуспехе, тогда уже отправлена ошибка через client.sendError).
     connect(client, userId, name, role, server = "ecast") {
-        if (this.closed) return false;
+        if (this.closed || (this.gameFinished && role !== "host")) return false;
         const previous = role === "host" ? this.host : (role === "audience" ? null : this.findByUserId(userId));
         if (previous && previous.role !== role) return false;
         const oldClient = previous && previous.client;
+        const quietReturn = !!previous?.reconnectTimer;
+        if (quietReturn) {
+            clearTimeout(previous.reconnectTimer);
+            previous.reconnectTimer = null;
+        }
         client.room = this;
         client.roomCode = this.code;
         client.userId = userId;
@@ -310,7 +349,6 @@ class Room {
 
         if (role === "host") {
             if (!this.host) this.host = {};
-            if (this._hostGrace) { clearTimeout(this._hostGrace); this._hostGrace = null; }
             profileId = this.host.profileId != null ? this.host.profileId : this.newProfileId();
             self = this.host;
             Object.assign(self, { profileId, userId, name: "", role: "host", client, connected: true, everConnected: true });
@@ -323,6 +361,8 @@ class Room {
             if (existing) {
                 profileId = existing.profileId; self = existing;
                 self.client = client; self.connected = true;
+                self.released = false;
+                self.departureAnnounced = false;
                 name = self.name;
             } else {
                 if (this.nameTaken(name)) { let i = 2; while (this.nameTaken(name + i)) i++; name = name + i; }
@@ -355,7 +395,7 @@ class Room {
             here = {};
             const roster = [];
             if (this.host && this.host.profileId != null) roster.push(this.host);
-            Object.values(this.players).forEach((p) => roster.push(p));
+            Object.values(this.players).forEach((p) => { if (!p.released) roster.push(p); });
             roster.forEach((p) => {
                 const node = { id: p.profileId, roles: {} };
                 node.roles[p.role] = {};
@@ -375,12 +415,25 @@ class Room {
         };
         if (role === "audience") client.sendEcast(welcome);
         else this.sendTo(profileId, welcome);
+        if (client.server === "blobcast" && role === "player") {
+            for (const key of ["bc:room", "bc:customer:" + userId]) {
+                const blob = this.get(key);
+                if (blob) this.sendTo(profileId, { opcode: "object", result: blob });
+            }
+        }
+        const pending = self?.pending || [];
+        if (self) self.pending = null;
+        for (const serialized of pending) {
+            const { msg, ctxUserId } = JSON.parse(serialized);
+            this.sendTo(profileId, msg, undefined, ctxUserId);
+        }
 
         // оповестить остальных
         if (role === "host") {
             const m = { opcode: "client/connected", result: { id: profileId, role, reconnect, profile } };
             Object.values(this.players).forEach((p) => this.sendTo(p.profileId, m));
-        } else if (role !== "audience") {
+            for (const p of Object.values(this.players)) if (p.released) this.announceDeparture(p);
+        } else if (role !== "audience" && !quietReturn) {
             this.sendToHost({ opcode: "client/connected", result: { id: profileId, userId, name, role, reconnect, profile } });
         }
         emitAdmin(this.code, { t: "players" });   // обновить ростер в админ-панели
@@ -388,38 +441,50 @@ class Room {
         return true;
     }
 
-    disconnect(client) {
+    announceDeparture(player, removed = false) {
+        if (player.departureAnnounced || !(hostConnected(this) || (removed && hostReconnecting(this)))) return;
+        this.sendTo(this.host.profileId, { opcode: "client/disconnected", result: { id: player.profileId, role: player.role } }, undefined, player.userId);
+        player.departureAnnounced = true;
+    }
+
+    leaveSeat(player) {
+        clearTimeout(player.reconnectTimer);
+        player.reconnectTimer = null;
+        player.pending = null;
+        delete this.players[player.profileId];
+        this.muted.delete(player.profileId);
+        this.announceDeparture(player, true);
+    }
+
+    disconnect(client, explicit = false) {
+        if (this.closed) return;
         if (this.host && this.host.client === client) {
-            this.host.connected = false;
+            if (explicit) return this.close();
+            const host = this.host;
+            host.connected = false;
+            host.client = null;
+            const grace = this.blobcast ? this.blobcastHostGraceMs : this.reconnectGraceMs;
+            host.reconnectTimer = setTimeout(() => this.close(), grace);
+            host.reconnectTimer.unref();
             emitPresence(this);
-            // Blobcast (socket.io 0.9): игра при переподключении закрывает старый сокет и
-            // открывает новый — даём хосту окно на возврат, прежде чем закрывать комнату.
-            // Ecast-игры переподключаются через secret-токен с живым сокетом, им окно не нужно.
-            if (this.blobcast) {
-                this.host.client = null;
-                this.host.connected = false;
-                if (!this._hostGrace) {
-                    this._hostGrace = setTimeout(() => {
-                        this._hostGrace = null;
-                        if (!this.closed) {
-                            this.close();
-                            console.log("[room] закрыта (хост не вернулся):", this.code);
-                        }
-                    }, HOST_GRACE_MS);
-                }
-                emitAdmin(this.code, { t: "players" });
-                return;
-            }
-            this.close();
-            console.log("[room] закрыта (хост вышел):", this.code);
+            emitAdmin(this.code, { t: "players" });
             return;
         }
         const p = Object.values(this.players).find((x) => x.client === client);
         if (p) {
             p.connected = false; p.client = null;
-            // ctxUserId = userId ушедшего (для Blobcast CustomerLeftRoom)
-            if (this.host && this.host.profileId != null)
-                this.sendTo(this.host.profileId, { opcode: "client/disconnected", result: { id: p.profileId, role: p.role } }, undefined, p.userId);
+            if (explicit) this.leaveSeat(p);
+            else {
+                p.reconnectTimer = setTimeout(() => {
+                    p.reconnectTimer = null;
+                    p.pending = null;
+                    p.released = true;
+                    this.announceDeparture(p);
+                    emitAdmin(this.code, { t: "players" });
+                }, this.reconnectGraceMs);
+                p.reconnectTimer.unref();
+            }
+            emitAdmin(this.code, { t: "players" });
             return;
         }
         if (this.audienceClients[client.id]) {
@@ -434,16 +499,46 @@ class Room {
         return this._clientOf(client.profileId) === client;
     }
 
-    close() {
+    finishGame() {
+        if (this.closed || this.gameFinished) return;
+        this.gameFinished = true;
+        this.endSpeechSession();
+        emitPresence(this);
+        const exit = { opcode: "room/exit", result: { cause: 5, localboxReason: "game-ended" } };
+        for (const player of Object.values(this.players)) {
+            const client = player.client;
+            this.sendTo(player.profileId, exit);
+            this.leaveSeat(player);
+            client?.close(1000);
+        }
+        this.sendToAudience(exit);
+        for (const client of Object.values(this.audienceClients)) client.close(1000);
+        emitAdmin(this.code, { t: "players" });
+    }
+
+    reopenLobby() {
+        if (!this.gameFinished) return;
+        this.gameFinished = false;
+        this.gameStarted = false;
+        this.webSessionId = u.makeToken();
+        emitPresence(this);
+    }
+
+    close(reason = "host-left") {
         if (this.closed) return;
         this.closed = true;
-        if (this._hostGrace) { clearTimeout(this._hostGrace); this._hostGrace = null; }
+        this.closeReason = reason;
+        const profiles = [...Object.values(this.players), ...(this.host ? [this.host] : [])];
+        for (const p of profiles) {
+            clearTimeout(p.reconnectTimer);
+            p.reconnectTimer = null;
+            p.pending = null;
+        }
         images.closeRoom(this);
         ttsPrewarm.close(this);
         if (rooms[this.code] === this) delete rooms[this.code];
         emitPresence(this);
-        this.sendToAll({ opcode: "room/exit", result: { cause: 5 } });
-        const profiles = [...Object.values(this.players), ...(this.host ? [this.host] : [])];
+        this.sendToAll({ opcode: "room/exit", result: { cause: 5, localboxReason: reason } });
         const clients = [...profiles.map((p) => p.client), ...Object.values(this.audienceClients)];
         profiles.forEach((p) => { p.client = null; p.connected = false; });
         this.audienceClients = Object.create(null);
@@ -466,6 +561,7 @@ module.exports = {
     list: () => Object.values(rooms),
     setAdminHook: (fn) => { adminHook = fn; },
     hostConnected,
+    hostReconnecting,
     onPresence: (code, listener) => {
         const key = "room:" + code;
         presenceEvents.on(key, listener);

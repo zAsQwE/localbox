@@ -30,10 +30,10 @@ module.exports = function handleBlobcast(client) {
     client.send("1::"); // socket.io: соединение установлено
     const ping = setInterval(() => { try { client.send("2:::"); } catch {} }, 10000);
 
-    function cleanup() {
+    function cleanup(explicit = false) {
         clearInterval(ping);
         const room = client.room;
-        if (room) room.disconnect(client);
+        if (room) room.disconnect(client, explicit);
     }
 
     client.on("message", (data) => {
@@ -61,7 +61,7 @@ module.exports = function handleBlobcast(client) {
     client.on("close", (code, reason) => {
         console.log("[bc] соединение " + client.id + " закрыто (code " + code +
             (reason && reason.length ? ", reason: " + reason.toString().slice(0, 120) : "") + ")");
-        cleanup();
+        cleanup(code === 4000 || reason?.toString() === "localbox-leave");
     });
     client.on("error", () => {});
 };
@@ -71,29 +71,31 @@ const actions = {
         if (c.isHost || c.isPlayer) return false;
         if (typeof msg.userId !== "string" || !msg.userId || typeof msg.appId !== "string" || !msg.appId) return false;
         const tag = state.register({ appId: msg.appId, appTag: state.games.appIds[msg.appId] });
+        const opts = msg.options || {};
+        const forceRoomId = opts.forceRoomId || (process.env.LOCALBOX_ROOM_CODE || "").trim() || null;
+        const peer = c._socket?.remoteAddress;
         // Хост уже создавал комнату, и его сокет дропнул (игры на socket.io 0.9 переподключаются,
         // снова пройдя /room → /socket.io/1 → CreateRoom). Возвращаем его в ТУ ЖЕ комнату,
         // чтобы код на экране не менялся и ожидавшие игроки не потерялись.
-        const existing = mgr.list().find((r) => !r.closed && r.blobcast && r.appTag === tag && String(r.hostUserId) === String(msg.userId));
+        const existing = mgr.list().find((r) => !r.closed && r.blobcast && r.appTag === tag &&
+            r.hostUserId === msg.userId && r.blobcastPeer === peer && (!forceRoomId || r.code === forceRoomId));
         if (existing) {
-            c.roomCode = existing.code; c.userId = msg.userId; c.isHost = true;
+            if (!mgr.hostReconnecting(existing)) return false;
             if (!existing.connect(c, msg.userId, "", "host", "blobcast")) return false;
-            c.sendBlob({ type: "Result", action: "CreateRoom", success: true, roomId: existing.code });
             console.log("[blobcast] хост вернулся в комнату " + existing.code + " for " + tag + " userId: " + msg.userId);
             return true;
         }
-        const opts = msg.options || {};
+        if (forceRoomId && mgr.get(forceRoomId)) return false;
         const room = new mgr.Room({
             appTag: tag, appId: msg.appId, userId: msg.userId,
-            forceRoomId: opts.forceRoomId || (process.env.LOCALBOX_ROOM_CODE || "").trim() || null,
+            forceRoomId,
             maxPlayers: opts.maxPlayers, minPlayers: opts.minPlayers,
             audienceEnabled: opts.audienceEnabled, password: opts.password,
         }, state.serverUrl, state.games);
-        mgr.add(room);
-        c.roomCode = room.code; c.userId = msg.userId; c.isHost = true;
-        room.connect(c, msg.userId, "", "host", "blobcast");
+        room.blobcastPeer = peer;
         room.setEntity("object", "bc:room", ["r *"], { val: {} });
-        c.sendBlob({ type: "Result", action: "CreateRoom", success: true, roomId: room.code });
+        mgr.add(room);
+        if (!room.connect(c, msg.userId, "", "host", "blobcast")) return false;
         console.log("[blobcast] room", room.code, "for", tag, "host userId:", msg.userId);
         return true;
     },
@@ -101,25 +103,19 @@ const actions = {
     JoinRoom(c, msg) {
         if (c.isHost || c.isPlayer) return false;
         const room = mgr.get(msg.roomId);
-        if (!room || !mgr.hostConnected(room)) return false;
+        if (!room || room.gameFinished) return false;
         if (typeof msg.userId !== "string" || !msg.userId || room.banned.includes(msg.userId)) return false;
         if (room.password && msg.password !== room.password) return false;
         const existing = room.findByUserId(msg.userId);
         if (existing && existing.role !== "player") return false;
+        if (!mgr.hostConnected(room) && !(mgr.hostReconnecting(room) && room.occupiesSeat(existing))) return false;
         c.userId = msg.userId;
         if ((msg.joinType || "player") !== "player") return false; // зрители — позже
-        if (room.locked && !room.findByUserId(msg.userId)) return false;
-        if (room.isFull() && !room.findByUserId(msg.userId)) return false;
+        if (room.locked && !existing) return false;
+        if (room.isFull() && !room.occupiesSeat(existing)) return false;
         if (!room.connect(c, msg.userId, msg.name || "", "player", "blobcast")) return false;
         c.roomCode = msg.roomId; c.isPlayer = true;
-        const self = room.findByUserId(msg.userId);
         console.log("[blobcast] игрок вошёл в комнату " + msg.roomId + " (" + (msg.name || "") + ")");
-        if (self) {
-            // начальные блобы игроку
-            if (room.get("bc:room")) room.sendTo(self.profileId, { opcode: "object", result: room.get("bc:room") });
-            const ckey = "bc:customer:" + msg.userId;
-            if (room.get(ckey)) room.sendTo(self.profileId, { opcode: "object", result: room.get(ckey) });
-        }
         return true;
     },
 
@@ -153,6 +149,14 @@ const actions = {
         if (!c.isHost || !room) return false;
         room.locked = true;
         c.sendBlob({ type: "Result", action: "LockRoom", success: true, roomId: c.roomCode });
+        return true;
+    },
+
+    DestroyRoom(c) {
+        const room = c.room;
+        if (!c.isHost || !room?.isCurrent(c)) return false;
+        c.sendBlob({ type: "Result", action: "DestroyRoom", success: true, roomId: room.code });
+        room.close("host-closed");
         return true;
     },
 

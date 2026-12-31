@@ -54,14 +54,15 @@ def build(options):
     assets = ROOT/'vpn/app/src/main/assets'
     assets.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO/'server/games.json', assets/'games.json')
-    subprocess.run([options.gradle, '--no-daemon', *(['-PlocalboxLan=true'] if options.lan else []), 'testDebugUnitTest', 'assembleDebug'],
-                   cwd=ROOT/'vpn', env=env, check=True)
+    subprocess.run([options.gradle, '--no-daemon', *(['-PlocalboxLan=true'] if options.lan else []), *(['-PlocalboxDev=true'] if options.dev else []),
+                    'testDebugUnitTest', 'assembleDebug'], cwd=ROOT/'vpn', env=env, check=True)
     output = ROOT/'dist'
     output.mkdir(exist_ok=True)
     built_apk = ROOT/'vpn/app/build/outputs/apk/debug/app-debug.apk'
     if options.lan:
         verify_lan_apk(built_apk)
-    destination = output/('LocalBox-android-lan.apk' if options.lan else 'LocalBox-android-dev.apk')
+    destination = output/('LocalBox-android-lan.apk' if options.lan else
+                          'LocalBoxDev-android.apk' if options.dev else 'LocalBox-android-dev.apk')
     shutil.copy2(built_apk, destination)
     digest = hashlib.sha256(destination.read_bytes()).hexdigest()
     (output/'SHA256SUMS').write_text(f'{digest}  {destination.name}\n', encoding='utf-8')
@@ -74,4 +75,5 @@ if __name__ == '__main__':
     parser.add_argument('--go', default='go')
     parser.add_argument('--gradle', default='./gradlew')
     parser.add_argument('--lan', action='store_true', help='Build the LAN edition without VPN or APK patching code')
+    parser.add_argument('--dev', action='store_true', help='Build with its own identity (LocalBox Dev, tv.localbox.vpn.dev) so it installs next to the regular LocalBox')
     build(parser.parse_args())

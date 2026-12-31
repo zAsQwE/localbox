@@ -25,6 +25,14 @@ function T([string]$Message, [object[]]$Values = @()) {
 
 Set-LocalBoxLanguage $env:LOCALBOX_LANGUAGE
 
+function Get-LocalBoxPiperVoices {
+    $voicePath = Join-Path (Split-Path $PSScriptRoot -Parent) 'server/lib/piper-voices.txt'
+    Get-Content -LiteralPath $voicePath -Encoding UTF8 | ForEach-Object {
+        $id, $ru, $en = $_ -split "`t", 3
+        [pscustomobject]@{ Id = $id; ru = $ru; en = $en }
+    }
+}
+
 # A UTF-8 console (chcp 65001) cannot draw Cyrillic with the legacy raster font: the text turns into
 # garbage. Switch only that window to Consolas; Windows Terminal and TrueType consoles stay as they are.
 function Use-LocalBoxConsoleFont {

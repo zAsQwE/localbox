@@ -9,7 +9,11 @@ import java.security.MessageDigest
 import java.util.concurrent.CancellationException
 
 object ClientDownload {
+    const val REPOSITORY = "zAsQwE/localbox-controller"
     private const val MAX_SIZE=4L*1024*1024*1024
+    private const val SOURCE_FILE = ".localbox-source.json"
+    private val commitId = Regex("[a-f0-9]{40}")
+    private val controllerFiles = listOf("index.html", "app.js", "style.css", "play.html", "play.js", ".localbox-ru.json")
     data class Plan(val url: String,val revision: String,val size: Long=0,val sha256: String?=null)
     fun allowedUrl(value: String): Boolean = try {
         val uri=URI(value);val host=uri.host.orEmpty().lowercase()
@@ -43,29 +47,31 @@ object ClientDownload {
         try { return conn.inputStream.use { input -> ByteArrayOutputStream().apply { ClientImport.copyLimited(input,this,2L*1024*1024) }.toString("UTF-8") } }
         finally { conn.disconnect() }
     }
-    fun plan(source: ClientCatalog.Source): Plan = when(source) {
-        ClientCatalog.Source.ENGLISH -> {
-            val commit=JSONObject(text("https://api.github.com/repos/DdejjCAT/jackbox.tv/commits/main")).getString("sha")
-            require(commit.matches(Regex("[a-f0-9]{40}"))) { "Некорректная версия репозитория клиента" }
-            Plan("https://codeload.github.com/DdejjCAT/jackbox.tv/zip/$commit",commit)
+    fun plan(): Plan = planFromCommit(text("https://api.github.com/repos/$REPOSITORY/commits/HEAD"))
+
+    internal fun planFromCommit(response: String): Plan {
+        val revision = JSONObject(response).getString("sha")
+        require(commitId.matches(revision)) { "Некорректная версия репозитория клиента" }
+        return Plan("https://codeload.github.com/$REPOSITORY/zip/$revision", revision)
+    }
+
+    private fun complete(client: File): Boolean = controllerFiles.all { File(client, it).isFile } && File(client, "main").isDirectory
+
+    fun installedRevision(client: File): String? {
+        if (!complete(client)) return null
+        return runCatching { JSONObject(File(client, SOURCE_FILE).readText()) }.getOrNull()
+            ?.takeIf { it.optString("repository") == REPOSITORY }
+            ?.optString("revision")?.takeIf(commitId::matches)
+    }
+
+    internal fun recordRevision(client: File, revision: String?) {
+        val marker = File(client, SOURCE_FILE)
+        if (revision == null) {
+            check(!marker.exists() || marker.delete()) { "Не удалось очистить метку версии клиента" }
+            return
         }
-        ClientCatalog.Source.RUSSIAN -> {
-            val release=JSONObject(text("https://api.github.com/repos/zAsQwE/localbox/releases/latest"))
-            require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "Нет стабильного Release LocalBox" }
-            val assets=release.getJSONArray("assets")
-            val asset=(0 until assets.length()).map { assets.getJSONObject(it) }.singleOrNull { it.optString("name")=="client-ru.zip" }
-                ?: error("В последнем Release нет client-ru.zip")
-            var digest=asset.optString("digest").removePrefix("sha256:")
-            if(!digest.matches(Regex("[a-fA-F0-9]{64}"))) {
-                val sums=(0 until assets.length()).map { assets.getJSONObject(it) }.singleOrNull { it.optString("name")=="SHA256SUMS" }
-                    ?: error("В Release нет SHA-256 русского клиента")
-                digest=Regex("(?m)^([a-fA-F0-9]{64})\\s+\\*?client-ru\\.zip\\s*$").find(text(sums.getString("browser_download_url")))?.groupValues?.get(1)
-                    ?: error("В SHA256SUMS нет client-ru.zip")
-            }
-            val url=asset.getString("browser_download_url")
-            require(url.startsWith("https://github.com/zAsQwE/localbox/releases/download/") && url.endsWith("/client-ru.zip"))
-            Plan(url,"${release.getString("tag_name")}:${asset.getLong("id")}",asset.getLong("size"),digest.lowercase())
-        }
+        require(commitId.matches(revision) && complete(client)) { "В архиве отсутствуют обязательные файлы контроллера" }
+        marker.writeText(JSONObject().put("repository", REPOSITORY).put("revision", revision).toString())
     }
     fun verifyPlan(plan: Plan) {
         require(plan.size in 0..MAX_SIZE) { "Архив клиента слишком большой" }
@@ -78,7 +84,7 @@ object ClientDownload {
         while(true) {
             checkCancelled(cancelled)
             val count=input.read(buffer);if(count<0) break
-            size+=count;require(size<=limit) { "Недостаточно свободного места для архива клиента" };require(size<=MAX_SIZE && (plan.size==0L || size<=plan.size)) { "Размер загрузки не соответствует Release" }
+            size+=count;require(size<=limit) { "Недостаточно свободного места для архива клиента" };require(size<=MAX_SIZE && (plan.size==0L || size<=plan.size)) { "Размер загрузки не соответствует размеру архива" }
             output.write(buffer,0,count);sha.update(buffer,0,count)
             val now=System.nanoTime()
             if(now-reported>=500_000_000L) { progress(size,plan.size);reported=now }

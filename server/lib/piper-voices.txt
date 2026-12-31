@@ -1,0 +1,8 @@
+ru_RU-denis-medium	Денис	Denis
+ru_RU-dmitri-medium	Дмитрий	Dmitri
+ru_RU-irina-medium	Ирина	Irina
+ru_RU-ruslan-medium	Руслан	Ruslan
+ru_RU-natasha-medium	Наташа (RU)	Natasha (RU)
+en_US-amy-medium	Эми (EN-US)	Amy (EN-US)
+en_US-joe-medium	Джо (EN-US)	Joe (EN-US)
+en_GB-alba-medium	Альба (EN-GB)	Alba (EN-GB)

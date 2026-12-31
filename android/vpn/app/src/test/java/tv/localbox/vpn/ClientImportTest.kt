@@ -40,6 +40,32 @@ class ClientImportTest {
         } finally { folder.deleteRecursively() }
     }
 
+    @Test fun replacesManagedClientOnlyWithACompleteUpdateAndRecordsItsOrigin() {
+        val folder = Files.createTempDirectory("localbox-update-").toFile()
+        val target = File(folder, "client")
+        val old = "a".repeat(40)
+        val new = "b".repeat(40)
+        fun controller(page: String) = zip(
+            "controller/index.html" to page, "controller/app.js" to "app", "controller/style.css" to "css",
+            "controller/play.html" to "play", "controller/play.js" to "script", "controller/.localbox-ru.json" to "{}",
+            "controller/main/game.js" to "game"
+        )
+        try {
+            ClientImport.install(controller("old page"), folder, revision = old)
+            assertEquals(old, ClientDownload.installedRevision(target))
+            assertThrows(IllegalArgumentException::class.java) {
+                ClientImport.install(zip("index.html" to "incomplete"), folder, revision = new)
+            }
+            assertEquals(old, ClientDownload.installedRevision(target))
+            assertEquals("old page", File(target, "index.html").readText())
+            ClientImport.install(controller("new page"), folder, revision = new)
+            assertEquals(new, ClientDownload.installedRevision(target))
+            assertEquals("new page", File(target, "index.html").readText())
+            ClientImport.install(controller("manual import"), folder)
+            assertNull(ClientDownload.installedRevision(target))
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun keepsBothLanguagesAndRollsBackCancelledImport() {
         val folder=Files.createTempDirectory("localbox-client-").toFile()
         try {

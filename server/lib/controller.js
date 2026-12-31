@@ -7,6 +7,10 @@ const language = require("./controller-language.js");
 const ROOT = catalog.roots.en;
 const active = () =>
   process.env.LOCALBOX_NO_CLIENT !== "1";
+const reconnectMessage = () => language.read() === "en"
+  ? "The host is reconnecting. Try again in a few seconds."
+  : "Хост переподключается. Попробуйте снова через несколько секунд.";
+const finishedMessage = () => language.read() === "en" ? "The game has ended." : "Игра завершилась.";
 function artwork(tag) {
   const entry = catalog
     .options(tag)
@@ -57,11 +61,11 @@ function branding(kind) {
   }
   return null;
 }
-function mount(app, rooms) {
+function mount(app, rooms, { defaultRoomCode = "" } = {}) {
   app.get("/localbox/controller/language.js", (_req, res) => {
     res.type("js").set("Cache-Control", "no-store").send(
       "window.__LOCALBOX_CONTROLLER_CONFIG__=" +
-        JSON.stringify({ language: language.read() }) + ";",
+        JSON.stringify({ language: language.read(), defaultRoomCode }) + ";",
     );
   });
   app.get("/localbox/controller/events", (_req, res) => {
@@ -93,13 +97,18 @@ function mount(app, rooms) {
       "X-Accel-Buffering": "no",
     });
     res.flushHeaders();
-    const update = () => {
+    const update = (changed) => {
       const room = rooms.get(code);
+      const reconnecting = rooms.hostReconnecting(room);
       res.write(
         "data: " +
           JSON.stringify({
             exists: !!room && !room.closed,
-            hostConnected: rooms.hostConnected(room),
+            // Existing controllers leave the iframe on false. Preserve the active view during a pause.
+            hostConnected: rooms.hostConnected(room) || reconnecting,
+            hostReconnecting: reconnecting,
+            ...(room?.gameFinished ? { gameFinished: true } : {}),
+            ...(changed?.closed ? { reason: changed.closeReason } : {}),
           }) +
           "\n\n",
       );
@@ -167,6 +176,10 @@ function mount(app, rooms) {
       return res.status(404).send({
         error: "Такой комнаты пока нет. Проверьте код на экране игры.",
       });
+    if (room.gameFinished)
+      return res.status(410).send({ error: finishedMessage(), reason: "game-ended" });
+    if (rooms.hostReconnecting(room))
+      return res.status(503).send({ error: reconnectMessage() });
     if (!rooms.hostConnected(room))
       return res.status(410).send({ error: "Хост вышел из комнаты." });
     if (availability.isDisabled(room.appTag))
@@ -175,6 +188,7 @@ function mount(app, rooms) {
     const variants = catalog.options(room.appTag);
     res.set("Cache-Control", "no-store").send({
       code: room.code,
+      sessionId: room.webSessionId,
       appTag: room.appTag,
       appId: room.appId,
       name: game?.name || room.appTag,
@@ -191,6 +205,12 @@ function mount(app, rooms) {
   });
   app.get("/localbox/controller/bundle", (req, res) => {
     const room = rooms.get(String(req.query.code || ""));
+    if (room?.gameFinished)
+      return res.status(410).set("Cache-Control", "no-store")
+        .send({ error: finishedMessage(), reason: "game-ended" });
+    if (rooms.hostReconnecting(room))
+      return res.status(503).set("Cache-Control", "no-store")
+        .send({ error: reconnectMessage() });
     if (!rooms.hostConnected(room))
       return res
         .status(410)

@@ -22,6 +22,10 @@ from . import settings
 SAMPLE_TEXT = 'Привет! Это мой голос для игр Джекбокс.'
 
 
+def piper_sample_text(voice: str) -> str:
+    return "Hello! This is my voice for Jackbox games." if voice.startswith("en_") else SAMPLE_TEXT
+
+
 def _py():
     """Python для TTS: заданный в настройках (venv) или тот, которым запущен лаунчер."""
     p = (settings.load().get("tts_python") or "").strip()
@@ -102,7 +106,7 @@ def _make_sample(engine: str, voice: str, log) -> str | None:
                                    capture_output=True, text=True, encoding="utf-8", errors="replace", env=_py_env(), timeout=600)
                 log(tr('Генерирую образец (Piper, {0})…', v))
                 r = subprocess.run([py, "-m", "piper", "-m", v, "--data-dir", str(piper_dir), "-f", out],
-                                   input=SAMPLE_TEXT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   input=piper_sample_text(v), capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    env=_py_env(), timeout=600)
                 if r.returncode == 0 and sized():
                     return _boost(out, log)

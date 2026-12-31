@@ -42,14 +42,20 @@ class EcastVariantsTest {
         val classes=fixture().classes
         val socket=classes.filter { EcastDex.isSocket(it) }
         val other=classes.filterNot { EcastDex.isSocket(it) }
-        assertTrue(socket.isNotEmpty())
+        // Ecast packs keep the legacy Blobcast client; without the socket bridge only that client counts.
+        val queue=other.filterNot { it.type.startsWith("Lcom/jackboxgames/blobcast/") }
+        assertTrue(socket.isNotEmpty() && queue.size<other.size)
         val directory=Files.createTempDirectory("localbox-multidex").toFile()
         try {
             val base=File(directory,"base.apk");val split=File(directory,"split.apk")
-            apk(base,mapOf("classes.dex" to encode(other)))
+            apk(base,mapOf("classes.dex" to encode(queue)))
             apk(split,mapOf("classes2.dex" to encode(socket)))
             assertFalse(ApkPatch.analyze(listOf(base)).supported)
             assertFalse(ApkPatch.analyze(listOf(split)).supported)
+            // The same queue next to the Blobcast client is a complete Blobcast pack (JPP2–4).
+            val legacy=File(directory,"legacy.apk");apk(legacy,mapOf("classes.dex" to encode(other)))
+            val blobcast=ApkPatch.analyze(listOf(legacy))
+            assertTrue(blobcast.supported && blobcast.blobcast);assertFalse(blobcast.ecast)
             val complete=ApkPatch.analyze(listOf(base,split))
             assertTrue(complete.supported);assertTrue(complete.ecast)
             assertTrue(NetworkDex.inspect(NetworkDex.patch(encode(socket),5557)).ecastSocket)
@@ -102,11 +108,12 @@ class EcastVariantsTest {
         assertEquals("ws://127.0.0.1:5557/api/v2/rooms/ABCD/play?role=host&host-token=a%2Fb",url.replaceFirst(Regex(EcastDex.wsPattern),"ws://127.0.0.1:5557"))
     }
     @Test fun recognizesRegionalEndpointsWithoutRedirectingDownloadsOrImpostors() {
-        for(host in listOf("ecast-prod-use2.jackboxgames.com","ecast.jackbox.tv","jb-ecast.klucva.ru","server.rujackbox.loamfy.com")) {
+        for(host in listOf("ecast-prod-use2.jackboxgames.com","ecast.jackbox.tv","us.blobcast.jackboxgames.com","blobcast-test.jackboxgames.com","jb-ecast.klucva.ru","server.rujackbox.loamfy.com")) {
             assertEquals("http://127.0.0.1:5557/api/v2/rooms",GameEndpoints.rewriteLiteral("https://$host/api/v2/rooms",5557))
             assertNull(GameEndpoints.rewriteLiteral("https://$host/download/game.zip",5557))
             assertNull(GameEndpoints.rewriteLiteral("https://$host.evil.example/api/v2/rooms",5557))
         }
+        for(impostor in listOf("ecast.jackboxgames.com.evil.example","notecast.jackboxgames.com","jackboxgames.com.evil.example")) assertFalse(impostor,GameEndpoints.isAuthority(impostor))
         assertEquals("ws://127.0.0.1:61234/api/v2/rooms/ABCD/play",GameEndpoints.rewriteLiteral("ws://127.0.0.1:5555/api/v2/rooms/ABCD/play",61234))
     }
     @Test fun patchesSocketThatBuildsItsPortFromTheIntegerArgument() {

@@ -18,14 +18,51 @@ import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
 
 class ApkPatchTest {
-    @Test fun changesGameSettingsPreservesDownloadsAndRejectsUnrelatedConfig() {
+    @Test fun changesGameSettingsPreservesDownloadsAndIgnoresConfigsWithoutServer() {
         val input="""{"serverUrl":"blobcast.jackboxgames.com","isBundle":"true","downloadUrl":"https://downloads.example/pack.zip"}""".toByteArray()
         val result=JSONObject(ApkPatch.patchConfig(input,5557)!!.toString(Charsets.UTF_8))
         assertEquals("127.0.0.1:5557",result.getString("serverUrl"))
         assertEquals("true",result.getString("isBundle"))
         assertEquals("https://downloads.example/pack.zip",result.getString("downloadUrl"))
-        assertNull(ApkPatch.patchConfig("{\"serverUrl\":\"https://unrelated.example\"}".toByteArray(),5557))
+        // A regional or community build points `serverUrl` at its own host: that is the game service all the same.
+        val regional=JSONObject(ApkPatch.patchConfig("""{"serverUrl":"blobcast-test.jackboxgames.com","protocol":"https","ssl":"true","serverPort":"38203","useSSL":true,"wss":"true"}""".toByteArray(),5557)!!.toString(Charsets.UTF_8))
+        assertEquals("127.0.0.1:5557",regional.getString("serverUrl"))
+        assertEquals("http",regional.getString("protocol"));assertEquals("false",regional.getString("ssl"))
+        assertEquals("5557",regional.getString("serverPort"));assertFalse(regional.getBoolean("useSSL"))
+        assertEquals("false",regional.getString("wss"))
+        val urls=JSONObject(ApkPatch.patchConfig("""{"ecastUrl":"wss://jack.fenst4r.live","scheme":"wss"}""".toByteArray(),5557)!!.toString(Charsets.UTF_8))
+        assertEquals("ws://127.0.0.1:5557",urls.getString("ecastUrl"));assertEquals("ws",urls.getString("scheme"))
+        assertNull(ApkPatch.patchConfig("{\"downloadUrl\":\"https://unrelated.example/pack.zip\"}".toByteArray(),5557))
+        assertNull(ApkPatch.patchConfig("{\"serverUrl\":\"ftp://unrelated.example\"}".toByteArray(),5557))
         assertNull(ApkPatch.patchConfig("not json".toByteArray(),5557))
+    }
+    @Test fun realBlobcastGamesAreSupportedWhateverServerTheirConfigNames() {
+        val paths=System.getenv("LOCALBOX_BLOBCAST_APKS").orEmpty().split(':').filter { it.isNotBlank() }
+        assumeTrue("Optional private fixtures (JPP2–4): LOCALBOX_BLOBCAST_APKS",paths.isNotEmpty())
+        for(path in paths) ZipFile(File(path)).use { zip ->
+            val analysis=ApkPatch.analyze(listOf(File(path)))
+            assertTrue("${File(path).name}: ${analysis.reason}",analysis.supported)
+            assertTrue(File(path).name,analysis.blobcast);assertFalse(File(path).name,analysis.ecast)
+            // The Ecast URL queue is shared by Blobcast packs; its socket bridge is what later packs add.
+            val original=zip.getInputStream(zip.getEntry("classes.dex")).use { it.readBytes() }
+            assertTrue(NetworkDex.inspect(original).ecastHttp)
+            val servers=ApkPatch.configServers(listOf(File(path)))
+            assertTrue(File(path).name,servers.isNotEmpty())
+            assertTrue(File(path).name,servers.values.flatten().any { it.first=="serverUrl" })
+            val names=zip.entries().toList().map { it.name }
+            for(entry in names.filter { ApkPatch.isConfig(it,zip.getEntry(it).size) }) {
+                val bytes=zip.getInputStream(zip.getEntry(entry)).use { it.readBytes() }
+                val patched=ApkPatch.patchConfig(bytes,5557)
+                if(servers.containsKey(entry)) assertEquals("$entry → 127.0.0.1:5557","127.0.0.1:5557",JSONObject(patched!!.toString(Charsets.UTF_8)).getString("serverUrl"))
+                else assertNull("$entry has no server setting",patched)
+            }
+            val patched=NetworkDex.patch(original,5557)
+            val text=strings(patched)
+            assertTrue("http://127.0.0.1:5557/room" in text)
+            assertFalse(text.contains(":38202"));assertFalse(text.contains(":38203"))
+            assertTrue(NetworkDex.inspect(patched).blobcast)
+            assertFalse("http://127.0.0.1:5557/room" in strings(NetworkDex.patch(patched,61234)))
+        }
     }
     @Test fun rewritesKnownJavaUrlsAndPreservesOtherServices() {
         val original=urlDex(listOf("https://ecast.jackboxgames.com/api/v2/rooms","wss://us.blobcast.jackboxgames.com/socket.io/1/", "https://gamenews.jackboxgames.com/Status/test.json"))

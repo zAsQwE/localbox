@@ -46,9 +46,14 @@ class EcastPatchDeviceTest {
         assertEquals(originalHash,ApkPatch.sha256(fixture.readBytes()))
         ZipFile(fixture).use { before -> ZipFile(patched).use { after ->
             for(entry in before.entries()) {
-                if(entry.name.startsWith("META-INF/") || entry.name.matches(Regex("classes[0-9]*\\.dex")) || entry.name in listOf("AndroidManifest.xml","assets/config.jet","assets/games/PartyPack/jbg.config.jet")) continue
+                if(entry.name.startsWith("META-INF/") || entry.name.matches(Regex("classes[0-9]*\\.dex")) || entry.name in listOf("AndroidManifest.xml","resources.arsc","assets/config.jet","assets/games/PartyPack/jbg.config.jet")) continue
                 assertArrayEquals(entry.name,before.getInputStream(entry).use { it.readBytes() },after.getInputStream(after.getEntry(entry.name)).use { it.readBytes() })
             }
+            // Only the package name inside resources.arsc follows the copy's package; resources stay as they were.
+            val resourcesBefore=before.getInputStream(before.getEntry("resources.arsc")).use { it.readBytes() }
+            val resourcesAfter=after.getInputStream(after.getEntry("resources.arsc")).use { it.readBytes() }
+            assertEquals(resourcesBefore.size,resourcesAfter.size)
+            assertTrue(String(resourcesAfter,Charsets.UTF_16LE).contains(result.packageName))
             val config=JSONObject(after.getInputStream(after.getEntry("assets/config.jet")).bufferedReader().use { it.readText() })
             assertEquals("127.0.0.1:5557",config.getString("serverUrl"))
         } }

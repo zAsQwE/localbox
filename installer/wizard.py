@@ -9,8 +9,9 @@ import sys
 import threading
 from pathlib import Path
 
-from install import install, songs_directory, PIPER_VOICES, SOURCE, read_json
+from install import install, songs_directory, SOURCE, read_json
 from setup.i18n import tr
+from setup.settings import PIPER_VOICES, piper_label
 from theme import detect_dark
 from window import fit_window
 
@@ -149,10 +150,10 @@ def run_wizard(target=None, runtime=None, game=None, dodo=False, russian=False, 
     voice_frame.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
     voice_vars, voice_checks = {}, []
     requested = set(voices if voices is not None else [PIPER_VOICES[0]])
-    for index, (voice, label) in enumerate(zip(PIPER_VOICES, (tr('Денис'), tr('Дмитрий'), tr('Ирина'), tr('Руслан')))):
+    for index, voice in enumerate(PIPER_VOICES):
         value = tk.BooleanVar(value=voice in requested)
         voice_vars[voice] = value
-        check = ttk.Checkbutton(voice_frame, text=label, variable=value)
+        check = ttk.Checkbutton(voice_frame, text=piper_label(voice), variable=value)
         check.grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 12))
         voice_checks.append(check)
     def resize_footer(event):

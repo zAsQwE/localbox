@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 from . import platform as plat
+from .i18n import language
 
 DEFAULTS = {
     "language": "",          # ru | en; empty = system language
@@ -50,8 +51,17 @@ DEFAULTS = {
 TTS_ENGINES = ["auto", "silero", "piper", "espeak", "silent"]
 # голоса Silero:
 TTS_VOICES = ["eugene", "baya", "kseniya", "xenia", "aidar", "random"]
-# голоса Piper (piper1-gpl), русские:
-PIPER_VOICES = ["ru_RU-denis-medium", "ru_RU-dmitri-medium", "ru_RU-irina-medium", "ru_RU-ruslan-medium"]
+# Каталог также используют сервер и установщики Windows и Linux.
+_PIPER_CATALOG = Path(__file__).resolve().parents[2] / "server" / "lib" / "piper-voices.txt"
+PIPER_LABELS = {
+    voice: (ru, en)
+    for voice, ru, en in (line.split("\t") for line in _PIPER_CATALOG.read_text(encoding="utf-8").splitlines())
+}
+PIPER_VOICES = list(PIPER_LABELS)
+
+
+def piper_label(voice: str) -> str:
+    return PIPER_LABELS[voice][int(language() == "en")]
 
 
 def voices_for(engine: str):

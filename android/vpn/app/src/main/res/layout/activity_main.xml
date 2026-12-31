@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#090b0f" android:fillViewport="true">
  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-   <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="LocalBox" android:textColor="#f0f2f6" android:textSize="30sp" android:textStyle="bold"/>
+   <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/app_name" android:textColor="#f0f2f6" android:textSize="30sp" android:textStyle="bold"/>
    <Button android:id="@+id/settings" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Настройки"/>
   </LinearLayout>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Android · игра в вашей сети" android:textColor="#929bab" android:layout_marginBottom="24dp"/>
@@ -34,7 +34,7 @@
   <Button android:id="@+id/launchGame" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Открыть игру"/>
   <Button android:id="@+id/inspectApk" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Выбрать APK для патча"/>
   <Button android:id="@+id/patchInstalled" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Патч из установленной игры"/>
-  <TextView android:id="@+id/apkInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Выберите APK или установленную игру — LocalBox проверит совместимость." android:textColor="#929bab" android:textIsSelectable="true"/>
+  <TextView android:id="@+id/apkInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Выберите APK или установленную игру — LocalBox проверит совместимость. Скачанный APK не виден в списке файлов? Перенесите его в «Загрузки» или откройте через «Поделиться» → LocalBox: папки Android/data других приложений Android не отдаёт." android:textColor="#929bab" android:textIsSelectable="true"/>
   <CheckBox android:id="@+id/patchSeparate" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ставить копию рядом с оригиналом (удалять игру не нужно)" android:textColor="#f0f2f6" android:checked="true"/>
   <Button android:id="@+id/patchApk" style="@style/Widget.LocalBox.PrimaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Создать APK для LocalBox" android:visibility="gone"/>
   <Button android:id="@+id/patchResult" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Установить или сохранить готовый APK" android:visibility="gone"/>

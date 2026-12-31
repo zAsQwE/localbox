@@ -24,6 +24,11 @@ class EcastPatchTest {
             "https://gamenews.jackboxgames.com/api/v2/news", "https://api.jackbox.tv/api/v20/rooms")) {
             assertEquals(url, url.replaceFirst(pattern, "http://127.0.0.1:5557"))
         }
+        // JPP3+ Blobcast games query the REST API of their configured server straight from the SWF.
+        for (url in listOf("https://blobcast.jackboxgames.com/accessToken", "https://blobcast.jackboxgames.com/room/ABCD",
+            "https://blobcast.jackboxgames.com/storage/content", "https://blobcast-test.jackboxgames.com/artifact/cat/1")) {
+            assertEquals("http://127.0.0.1:5557" + url.substringAfter("com"), url.replaceFirst(pattern, "http://127.0.0.1:5557"))
+        }
         val config = JSONObject(ApkPatch.patchConfig("""{"serverUrl":"127.0.0.1:5555","downloadUrl":"https://example.org/pack.zip"}""".toByteArray(),5557)!!.toString(Charsets.UTF_8))
         assertEquals("127.0.0.1:5557", config.getString("serverUrl"))
         assertEquals("https://example.org/pack.zip", config.getString("downloadUrl"))

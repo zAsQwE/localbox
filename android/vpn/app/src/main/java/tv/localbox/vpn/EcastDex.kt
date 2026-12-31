@@ -23,7 +23,9 @@ object EcastDex {
     private val socketParams = listOf("Ljava/lang/String;", "I", "Ljava/lang/String;", "Z")
     private val httpParams = listOf("I", "Ljava/lang/String;", "[B", "I", "[Ljava/lang/String;")
     // Rewrite game API traffic only. News, analytics, stores and game downloads remain upstream.
-    val httpPattern = "(?i)^https?://${GameEndpoints.authorityPattern}(?=/api/v2(?:/|[?#]|$)|/tts/generate(?:[?#]|$))"
+    // Blobcast packs from JPP3 on also call the server's REST API directly from the game (access token,
+    // room info, storage, artifacts) instead of going through the Java client the patch redirects.
+    val httpPattern = "(?i)^https?://${GameEndpoints.authorityPattern}(?=${GameEndpoints.API_PATHS})"
     val wsPattern = "(?i)^wss?://${GameEndpoints.authorityPattern}(?=/api/v2/(?:rooms|audience)/)"
     private fun texts(method: Method) = method.implementation?.instructions?.mapNotNull {
         ((it as? ReferenceInstruction)?.reference as? StringReference)?.string

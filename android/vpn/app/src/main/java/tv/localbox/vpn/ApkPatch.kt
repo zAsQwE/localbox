@@ -18,11 +18,19 @@ object ApkPatch {
     private const val KEY_ALIAS = "localbox-game-patches-v1"
     private const val MAX_ENTRY = 256L*1024*1024
     private const val MAX_TOTAL = 4L*1024*1024*1024
+    /**
+     * [blobcast] and [ecast] name the whole selected set. Blobcast games (JPP1–4) ship the same Ecast
+     * URL queue as later packs but connect through their own Java `BlobCastClient`, so only the
+     * Ecast socket bridge marks an Ecast game whose HTTP half is missing.
+     */
     data class Analysis(val dex: Map<String,Map<String,NetworkDex.Match>>,val reason: String) {
-        private val incomplete get()=dex.values.any { it.values.any { m -> m.ecast } } && !ecast
-        val supported get()=!incomplete && dex.values.any { it.isNotEmpty() }
-        val blobcast get()=dex.values.any { group -> group.values.any { it.blobcast } }
-        val ecast get()=dex.values.any { group -> group.values.any { it.ecastSocket } } && dex.values.any { group -> group.values.any { it.ecastHttp } }
+        private val matches get()=dex.values.flatMap { it.values }
+        val blobcast get()=matches.any { it.blobcast }
+        private val socket get()=matches.any { it.ecastSocket }
+        private val http get()=matches.any { it.ecastHttp }
+        val ecast get()=socket && http
+        private val incomplete get()=socket && !http || http && !socket && !blobcast
+        val supported get()=!incomplete && matches.isNotEmpty()
     }
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     fun analyze(files: List<File>): Analysis {
@@ -32,15 +40,15 @@ object ApkPatch {
                 if(match.supported) entry.name to match else null
             }.toMap()
         } }
-        val bc=found.values.any { group -> group.values.any { it.blobcast } }
-        val socket=found.values.any { group -> group.values.any { it.ecastSocket } }
-        val http=found.values.any { group -> group.values.any { it.ecastHttp } }
+        val matches=found.values.flatMap { it.values }
+        val socket=matches.any { it.ecastSocket };val http=matches.any { it.ecastHttp }
         val ecast=socket && http
-        val supported=found.values.any { it.isNotEmpty() }
+        val supported=matches.isNotEmpty()
         return Analysis(found,when {
             ecast -> "Обнаружен совместимый Ecast-мост Scaleform. REST и WebSocket будут направлены на встроенный сервер; VPN не нужен"
-            socket || http -> "Найден только один совместимый Ecast-мост: для патча нужны REST и WebSocket. Выберите установленную игру со всеми split APK; неизвестный сетевой код не изменён"
-            bc -> "Обнаружен совместимый Java Blobcast-клиент. Можно создать копию для LocalBox"
+            socket -> "Найден Ecast WebSocket-мост без HTTP-очереди. Выберите установленную игру целиком со всеми split APK; неизвестный сетевой код не изменён"
+            matches.any { it.blobcast } -> "Обнаружен совместимый Java Blobcast-клиент. Адрес сервера и SSL-порт будут заменены на встроенный сервер LocalBox; VPN не нужен"
+            http -> "Найдена только HTTP-очередь Ecast без WebSocket-моста и клиента Blobcast. Выберите установленную игру целиком со всеми split APK; неизвестный сетевой код не изменён"
             supported -> "Обнаружены адреса Ecast/Blobcast в Java-коде. Автопатч HTTP/WS доступен, работа конкретной игры требует проверки"
             else -> "Совместимый Java-клиент не найден. Для Unity, IL2CPP и адресов внутри нативных библиотек нужен отдельный профиль; этот APK не изменён"
         })
@@ -49,30 +57,53 @@ object ApkPatch {
         context.packageManager.getPackageArchiveInfo(file.absolutePath,0)!=null && analyze(listOf(file)).supported
     } catch(_: Exception) { false }
 
-    /** Only recognized game connection settings; download, store and analytics URLs stay intact. */
-    fun patchConfig(original: ByteArray,port: Int): ByteArray? {
-        val config=try { JSONObject(original.toString(Charsets.UTF_8)) } catch(_: Exception) { return null }
-        var changed=false
-        for(key in listOf("serverUrl","serverURL","blobcastUrl","ecastUrl")) {
-            val value=config.optString(key)
-            val scheme=if(value.contains("://")) value.substringBefore("://").lowercase() else ""
-            if(scheme !in listOf("", "http", "https", "ws", "wss")) continue
-            val host=value.substringAfter("://",value).substringBefore('/')
-            if(GameEndpoints.isAuthority(host)) {
-                config.put(key,when(scheme) {
-                    "http", "https" -> "http://127.0.0.1:$port"
-                    "ws", "wss" -> "ws://127.0.0.1:$port"
-                    else -> "127.0.0.1:$port"
-                });changed=true
+    private const val MAX_CONFIG = 1024*1024
+    /** Small JSON configs of the Scaleform engine, where `serverUrl` and friends name the game server. */
+    fun isConfig(name: String,size: Long)=name.startsWith("assets/") && (name.endsWith(".jet") || name.endsWith(".json")) && size in 1..MAX_CONFIG
+    private fun config(bytes: ByteArray): JSONObject?=try { JSONObject(bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")) } catch(_: Exception) { null }
+
+    /** Game server settings found in an APK's configs: file → (key, value). Shown before patching. */
+    fun configServers(files: List<File>): Map<String,List<Pair<String,String>>> = files.flatMap { file -> ZipFile(file).use { zip ->
+        zip.entries().asSequence().filter { isConfig(it.name,it.size) }.mapNotNull { entry ->
+            val json=config(readEntry(zip,entry.name,MAX_CONFIG.toLong())) ?: return@mapNotNull null
+            val found=GameEndpoints.serverKeys.filter { json.has(it) }.mapNotNull { key ->
+                GameEndpoints.serverHost(json.optString(key))?.let { key to json.optString(key) }
             }
+            if(found.isEmpty()) null else entry.name to found
+        }.toList()
+    } }.toMap()
+
+    /**
+     * Only game connection settings; download, store and analytics URLs stay intact.
+     * `serverUrl`-like keys are the game service by definition, whatever host a regional build
+     * configured, so its scheme, TLS flags and port follow it to the local plain-HTTP server.
+     */
+    fun patchConfig(original: ByteArray,port: Int): ByteArray? {
+        val config=config(original) ?: return null
+        var changed=false
+        for(key in GameEndpoints.serverKeys) {
+            if(!config.has(key)) continue
+            val (scheme,_)=GameEndpoints.serverHost(config.optString(key)) ?: continue
+            config.put(key,GameEndpoints.local(scheme,port));changed=true
         }
-        if(changed) for(key in listOf("protocol", "scheme")) {
+        if(!changed) return null
+        for(key in listOf("protocol", "scheme")) {
             when(config.optString(key).lowercase()) {
                 "https" -> config.put(key,"http")
                 "wss" -> config.put(key,"ws")
             }
         }
-        return if(changed) config.toString(2).toByteArray() else null
+        for(key in listOf("ssl", "useSsl", "useSSL", "useHttps", "https", "secure", "wss")) {
+            val value=config.opt(key) ?: continue
+            if(value is Boolean) config.put(key,false)
+            else if(value is String && value.lowercase() in listOf("true","false")) config.put(key,"false")
+        }
+        for(key in listOf("serverPort", "blobcastPort", "ecastPort")) {
+            val value=config.opt(key) ?: continue
+            if(value is Number) config.put(key,port)
+            else if(value is String && value.toIntOrNull()!=null) config.put(key,port.toString())
+        }
+        return config.toString(2).toByteArray()
     }
 
     /**
@@ -114,7 +145,7 @@ object ApkPatch {
                                 }
                                 name=="resources.arsc" && target!=input.packageName -> BinaryManifest.retargetResources(readEntry(zip,name),input.packageName,target)
                                 analysis.dex[file.name]?.containsKey(name)==true -> NetworkDex.patch(readEntry(zip,name,64L*1024*1024),port)
-                                name.startsWith("assets/") && (name.endsWith(".jet") || name.endsWith(".json")) && entry.size in 1..(1024*1024) -> patchConfig(readEntry(zip,name),port)
+                                isConfig(name,entry.size) -> patchConfig(readEntry(zip,name),port)
                                 else -> null
                             }
                             val stored=entry.method==ZipEntry.STORED || (name.startsWith("lib/") && name.endsWith(".so"))

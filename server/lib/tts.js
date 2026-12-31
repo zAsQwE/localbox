@@ -36,7 +36,8 @@ const VOICE = process.env.LOCALBOX_TTS_VOICE || "eugene";
 const PYTHON = process.env.LOCALBOX_PYTHON || "python3";
 const PIPER_DIR = path.join(__dirname, "..", "tts", "piper");
 const SILERO_SET = new Set(["aidar", "baya", "kseniya", "xenia", "eugene", "random"]);
-const PIPER_SET = new Set(["ru_RU-denis-medium", "ru_RU-dmitri-medium", "ru_RU-irina-medium", "ru_RU-ruslan-medium"]);
+const PIPER_SET = new Set(fs.readFileSync(path.join(__dirname, "piper-voices.txt"), "utf8")
+    .trimEnd().split(/\r?\n/).map((line) => line.split("\t", 1)[0]));
 function sileroSpeaker() { return SILERO_SET.has(VOICE) ? VOICE : "eugene"; }
 function piperVoice() { return PIPER_SET.has(VOICE) ? VOICE : "ru_RU-denis-medium"; }
 

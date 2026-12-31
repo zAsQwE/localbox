@@ -4,27 +4,27 @@
 
 Games such as Mad Verse City request speech from the server. LocalBox synthesizes it locally using installed
 models. If speech fails, it returns silence of the required length so the game can continue.
-Changing the interface language does not change the language of these voices: setup currently offers Russian models.
+Select the voice separately from the interface language. Setup offers Russian and English Piper models.
 
 ## Engines and installation
 
 | Engine | Requirements | One-time download |
 | --- | --- | --- |
 | `silero` | `torch`, `numpy` | Russian model, about 60 MB |
-| `piper` | `piper-tts` | Selected model, about 20–60 MB per voice |
+| `piper` | `piper-tts>=1.5,<2` | Selected model, about 20–61 MB per voice |
 | `espeak` | System `espeak-ng` | No neural model |
 | `silent` | None | None |
 | `auto` | Tries Silero, Piper, eSpeak, then silence | Depends on installed engines |
 
 Piper is lighter and faster on modest CPUs. Setup installs Python libraries in `<runtime>/tts`, downloads the selected
 models, tests synthesis and saves that Python path. On Linux eSpeak is also available directly in setup.
-Use **Settings → Speech → Preview** to test a voice before starting a game.
+Use **Settings → Speech → Preview** to test a voice before starting a game. Preview downloads the selected voice if needed.
 
 For manual installation, use the same Python executable selected in **TTS Python**:
 
 ```sh
 python -m pip install torch numpy
-python -m pip install piper-tts
+python -m pip install "piper-tts>=1.5,<2"
 python -m piper.download_voices ru_RU-denis-medium --data-dir server/tts/piper
 ```
 
@@ -42,7 +42,10 @@ and set its executable in **TTS Python**. Leaving that setting empty uses the la
 ## Voices and settings
 
 Silero voices: `eugene`, `baya`, `kseniya`, `xenia`, `aidar`, `random`.
-Piper voices: `ru_RU-denis-medium`, `ru_RU-dmitri-medium`, `ru_RU-irina-medium`, `ru_RU-ruslan-medium`.
+
+- Piper, Russian: Denis (default), Dmitri, Irina, Ruslan and Natasha (`ru_RU-natasha-medium`).
+- Piper, English: Amy (`en_US-amy-medium`) and Joe (`en_US-joe-medium`) use US pronunciation. Alba (`en_GB-alba-medium`) uses UK pronunciation.
+
 The startup menu only lists complete local models with working Python libraries and does not download them.
 Save changes and restart the server. The settings are in `launcher/localbox-settings.json`.
 

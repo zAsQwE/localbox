@@ -42,8 +42,8 @@ function roomStatus(room, serverUrl) {
         playerCount: players.length,
         maxPlayers: room.maxPlayers,
         minPlayers: room.minPlayers,
-        full: players.length >= room.maxPlayers,
-        qrVisible: !room.locked && !room.gameStarted,
+        full: room.isFull?.() ?? (players.length >= room.maxPlayers),
+        qrVisible: !room.locked && !room.gameStarted && !room.host?.reconnectTimer,
         joinUrl: `${joinOrigin(serverUrl)}/?code=${encodeURIComponent(code)}&ref=qr`,
     };
 }
@@ -85,7 +85,7 @@ function findVip(room) { return findStartAction(room)?.player || null; }
 function tryAutoStart(room, log = console.log) {
     if (!AUTO_START_FULL || !room || room.closed || room.locked || room.gameStarted || room._localboxAutoStarted) return false;
     const players = connectedPlayers(room);
-    if (!room.host || room.host.profileId == null || players.length < room.maxPlayers) return false;
+    if (!room.host || room.host.reconnectTimer || room.host.profileId == null || players.length < room.maxPlayers) return false;
     const start = findStartAction(room);
     if (!start) return false;
     room._localboxAutoStarted = true;

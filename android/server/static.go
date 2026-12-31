@@ -20,6 +20,8 @@ var flatClientPath = regexp.MustCompile(`^main/(pp\d+|ppad)-([^/]+)(/.*)$`)
 var hostnameCheck = regexp.MustCompile(`((?:window|document)\.location\.hostname\s*(?:===?|!==?)\s*)(["'])([^"']+)(["'])`)
 var schemeSetting = regexp.MustCompile(`(\bscheme\s*:\s*|this\.scheme\s*=\s*)(["'])(https|wss)(["'])`)
 var integrityAttribute = regexp.MustCompile(`(?i)\s+integrity\s*=\s*(?:"[^"]*"|'[^']*')`)
+var controllerAssetPath = regexp.MustCompile("([\"'`(])(?:(https?://[^/\"'`)\\s]+)/|/?)(main|tdot|mods|true_translation|the_box|box|test|general|images|assets)/")
+var remoteFont = regexp.MustCompile(`(?i)@import\s*(?:url\(\s*)?["']https://fonts\.googleapis\.com/[^"']*["']\s*\)?[^;]*;`)
 
 func layoutPaths(path string) []string {
 	if parts := nestedClientPath.FindStringSubmatch(path); parts != nil {
@@ -118,6 +120,10 @@ func serveClient(w http.ResponseWriter, req *http.Request) bool {
 	if full == "" {
 		return false
 	}
+	return serveClientFile(w, req, full, "")
+}
+
+func serveClientFile(w http.ResponseWriter, req *http.Request, full string, prefix string) bool {
 	ct := contentType(full)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -129,9 +135,22 @@ func serveClient(w http.ResponseWriter, req *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	data = []byte(rewriteClientText(string(data), req.Host, req.TLS != nil))
+	text := rewriteClientText(string(data), req.Host, req.TLS != nil)
+	if prefix != "" {
+		text = controllerAssetPath.ReplaceAllStringFunc(text, func(value string) string {
+			parts := controllerAssetPath.FindStringSubmatch(value)
+			origin := parts[2]
+			if origin != "" && origin != "http://"+req.Host && origin != "https://"+req.Host {
+				return value
+			}
+			return parts[1] + origin + prefix + parts[3] + "/"
+		})
+		if filepath.Ext(full) == ".css" {
+			text = remoteFont.ReplaceAllString(text, "")
+		}
+	}
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Write(data)
+	w.Write([]byte(text))
 	return true
 }
 func contentType(path string) string {

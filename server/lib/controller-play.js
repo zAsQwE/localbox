@@ -34,7 +34,9 @@
           } catch {
             return;
           }
-          if (message.opcode === "room/exit") notify("localbox:closed");
+          if (message.opcode === "room/exit") notify("localbox:closed", {
+            reason: message.result?.localboxReason || (message.result?.cause === 4 ? "kicked" : "host-left"),
+          });
         });
       }
     }
