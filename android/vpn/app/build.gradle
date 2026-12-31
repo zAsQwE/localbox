@@ -21,8 +21,8 @@ android {
         applicationId lanBuild ? "tv.localbox.lan" : devBuild ? "tv.localbox.vpn.dev" : "tv.localbox.vpn"
         minSdk 24
         targetSdk 34
-        versionCode lanBuild ? 15 : 14
-        versionName lanBuild ? "0.1.13-lan-dev" : "0.1.12-dev"
+        versionCode lanBuild ? 16 : 14
+        versionName lanBuild ? "1.2.3" : "0.1.12-dev"
         resValue 'string', 'app_name', devBuild && !lanBuild ? 'LocalBox Dev' : 'LocalBox'
         buildConfigField 'boolean', 'LAN_ONLY', lanBuild.toString()
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
